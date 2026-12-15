@@ -1,0 +1,25 @@
+[Unit]
+Description=BlueBird Bells scheduler
+After=network.target sound.target time-sync.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+User=bells
+Group=audio
+WorkingDirectory=/opt/bluebird-bells
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/bluebird-bells.env
+ExecStart=/usr/bin/python3 -m bells serve
+Restart=always
+RestartSec=2
+WatchdogSec=20
+StateDirectory=bluebird-bells
+StateDirectoryMode=0750
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

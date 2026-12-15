@@ -1,0 +1,139 @@
+"""Sound files and playback. Every stored sound is a WAV so aplay can play it directly."""
+import array
+import math
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import tempfile
+import threading
+import wave
+
+MAX_SECONDS = 30
+RATE = 48000
+
+
+class Sounds:
+    def __init__(self, folder):
+        self.folder = folder
+        os.makedirs(folder, exist_ok=True)
+        if not self.names():
+            self._generate("chime", [(659, 0.0), (523, 0.6), (587, 1.2), (392, 1.8)], 3.6, 1.6)
+            self._generate("tone", [(880, 0.0)], 2.5, 0.0)
+            self._generate("double-tone", [(784, 0.0), (988, 0.7)], 2.2, 1.2)
+
+    def names(self):
+        return sorted(f[:-4] for f in os.listdir(self.folder) if f.endswith(".wav") and not f.startswith("."))
+
+    def path(self, name):
+        if name not in self.names():
+            raise ValueError("Sound does not exist")
+        return os.path.join(self.folder, name + ".wav")
+
+    def delete(self, name):
+        os.remove(self.path(name))
+
+    def add(self, title, data):
+        name = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40].strip("-")
+        if not name:
+            raise ValueError("Give the sound a name")
+        if name in self.names():
+            raise ValueError("A sound with that name already exists")
+        with tempfile.TemporaryDirectory(dir=self.folder, prefix=".up") as tmp:
+            src, out = os.path.join(tmp, "in"), os.path.join(tmp, "out.wav")
+            with open(src, "wb") as f:
+                f.write(data)
+            if shutil.which("ffmpeg"):
+                try:
+                    ok = subprocess.run(
+                        ["ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file", "-i", src, "-vn",
+                         "-ac", "1", "-ar", str(RATE), "-c:a", "pcm_s16le", "-t", str(MAX_SECONDS + 1), out],
+                        capture_output=True, timeout=60).returncode == 0
+                except subprocess.TimeoutExpired:
+                    ok = False
+                if not ok:
+                    raise ValueError("That file could not be read as audio")
+            else:
+                out = src
+            try:
+                with wave.open(out, "rb") as w:
+                    seconds = w.getnframes() / float(w.getframerate())
+            except (wave.Error, EOFError, ZeroDivisionError):
+                raise ValueError("Only WAV files work until ffmpeg is installed")
+            if not 0.1 <= seconds <= MAX_SECONDS:
+                raise ValueError("Sounds must be between 0.1 and %d seconds" % MAX_SECONDS)
+            os.replace(out, os.path.join(self.folder, name + ".wav"))
+        return name
+
+    def _generate(self, name, notes, length, decay):
+        buf = array.array("h")
+        for i in range(int(length * RATE)):
+            t, v = i / RATE, 0.0
+            for hz, start in notes:
+                d = t - start
+                if d >= 0:
+                    env = min(1.0, d / 0.01) * (math.exp(-d * decay) if decay else 1.0)
+                    v += env * (math.sin(2 * math.pi * hz * d) + 0.3 * math.sin(4 * math.pi * hz * d))
+            fade = min(1.0, (length - t) / 0.1)
+            buf.append(int(max(-1.0, min(1.0, v * 0.3 * fade)) * 32000))
+        with wave.open(os.path.join(self.folder, name + ".wav"), "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(RATE)
+            w.writeframes(buf.tobytes())
+
+
+class Player:
+    """Plays one file at a time. play() blocks and returns (status, detail)."""
+
+    def __init__(self, command=None, device="default"):
+        if command:
+            self.command = shlex.split(command)
+        elif shutil.which("aplay"):
+            self.command = ["aplay", "-q", "-D", device]
+        elif shutil.which("afplay"):
+            self.command = ["afplay"]
+        else:
+            self.command = None
+        self.lock = threading.Lock()
+        self.proc = None
+        self.stopped = False
+
+    def problem(self):
+        if not self.command or not shutil.which(self.command[0]):
+            return "No audio player is installed (aplay)"
+        return None
+
+    def play(self, path):
+        if self.problem():
+            return "failed", self.problem()
+        try:
+            with self.lock:
+                self.stopped = False
+                self.proc = subprocess.Popen(self.command + [path], stdin=subprocess.DEVNULL,
+                                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+            try:
+                err = self.proc.communicate(timeout=MAX_SECONDS + 10)[1]
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.communicate()
+                return "failed", "Audio player hung"
+            if self.stopped:
+                return "stopped", ""
+            if self.proc.returncode:
+                return "failed", err.decode(errors="replace").strip() or "Audio player failed"
+            return "rang", ""
+        except OSError as e:
+            return "failed", str(e)
+        finally:
+            with self.lock:
+                self.proc = None
+
+    def stop(self):
+        with self.lock:
+            if self.proc:
+                self.stopped = True
+                self.proc.terminate()
+                return True
+        return False
