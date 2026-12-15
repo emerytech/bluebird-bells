@@ -1,0 +1,21 @@
+[Unit]
+Description=BlueBird Bells USB setup
+ConditionKernelCommandLine=bluebird.setup
+After=systemd-user-sessions.service getty@tty1.service systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+Conflicts=getty@tty1.service
+
+[Service]
+Environment=TERM=linux
+ExecStart=/usr/local/sbin/bluebird-setup
+StandardInput=tty
+StandardOutput=tty
+StandardError=journal
+TTYPath=/dev/tty1
+TTYReset=yes
+TTYVHangup=yes
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

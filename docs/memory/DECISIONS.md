@@ -20,3 +20,7 @@ Owner wants Windows, macOS, iOS and Android eventually, but only after Linux is 
 
 ## 2026-12-15 — Debian 13 is the supported system
 Tested end to end there. Debian 12's display package crashes (KI-004).
+
+## 2026-12-15 — USB installer copies a finished system
+The stick carries the whole system instead of driving Debian's installer. It installs offline, every PC
+gets the same tested build, and old sticks keep working. Nothing is erased until ERASE is typed.

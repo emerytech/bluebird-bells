@@ -1,0 +1,105 @@
+#!/bin/bash
+# Runs from the USB stick: copies BlueBird Bells onto this PC's internal disk.
+# Nothing is written until the person types ERASE.
+set -euo pipefail
+src=/run/live/rootfs/filesystem.squashfs
+log=/tmp/bluebird-setup.log
+t=/target
+title="BlueBird Bells setup"
+ui() { whiptail --title "$title" --output-fd 3 "$@" 3>/tmp/answer >/dev/tty1 2>&1 </dev/tty1; }
+answer() { cat /tmp/answer; }
+off() { ui --msgbox "$1\n\nNothing was changed. Press Enter to turn the PC off." 12 66 || true; systemctl poweroff; exit 0; }
+failed() {
+  trap - ERR
+  ui --msgbox "Setup did not finish. The PC will not start from its disk yet.\n\n$(tail -n 6 $log | cut -c1-70)\n\nPress Enter to start over." 20 76 || true
+  sync; umount -R $t 2>/dev/null || true
+  exit 1
+}
+
+dmesg -n 1
+[ -d /sys/firmware/efi ] || off "This PC started in Legacy BIOS mode. In the Dell BIOS, choose UEFI boot, then start from the USB stick again."
+mountpoint -q $src || off "The USB stick looks damaged. Write it again."
+
+ui --yes-button "Continue" --no-button "Turn off" --yesno \
+"This puts BlueBird Bells on this PC.
+
+It ERASES one disk in this PC, including Windows and all files on it. You choose the disk and confirm before anything is erased.
+
+Have a keyboard and network cable connected." 15 70 || off "Setup cancelled."
+
+# Internal disks only: skip the USB stick and anything else removable or on USB.
+menu=()
+while read -r name size type ro rm tran model; do
+  [ "$type" = disk ] && [ "$ro" = 0 ] && [ "$rm" = 0 ] && [ "$tran" != usb ] || continue
+  [ "$(blockdev --getsize64 "/dev/$name")" -ge 16000000000 ] || continue
+  menu+=("/dev/$name" "$size ${model:-disk}")
+done < <(lsblk -dnro NAME,SIZE,TYPE,RO,RM,TRAN,MODEL | sed 's/\\x20/_/g')
+[ ${#menu[@]} -gt 0 ] || off "No internal disk of 16 GB or more was found.
+
+On a Dell, open the BIOS (F2) and change the storage setting from RAID On to AHCI, then try again."
+ui --menu "Which disk should be erased and used?" 16 70 6 "${menu[@]}" || off "Setup cancelled."
+disk=$(answer)
+
+ui --menu "Time zone" 17 60 8 \
+  America/Chicago "Central" America/New_York "Eastern" America/Denver "Mountain" \
+  America/Phoenix "Arizona" America/Los_Angeles "Pacific" \
+  America/Anchorage "Alaska" Pacific/Honolulu "Hawaii" || off "Setup cancelled."
+zone=$(answer)
+
+while :; do
+  ui --passwordbox "Choose a password for the 'admin' account, at least 8 characters.\n\nThis is for IT maintenance. The front office does not need it." 12 70 || off "Setup cancelled."
+  pass=$(answer)
+  ui --passwordbox "Type the password again" 9 70 || off "Setup cancelled."
+  [ "$pass" = "$(answer)" ] && [ ${#pass} -ge 8 ] && break
+  ui --msgbox "The passwords did not match, or were shorter than 8 characters." 8 70
+done
+: > /tmp/answer
+
+while :; do
+  ui --inputbox "LAST CHECK\n\nEverything on this disk will be permanently erased:\n\n$(lsblk -dno NAME,SIZE,MODEL "$disk")\n\nType ERASE to continue, or press Esc to cancel." 16 70 || off "Setup cancelled."
+  [ "$(answer)" = ERASE ] && break
+done
+
+trap failed ERR
+exec 2>>$log
+step() { printf '\033[2J\033[H\n  BlueBird Bells setup\n\n  %s\n\n  Do not turn off the PC.\n' "$1" >/dev/tty1; echo "== $1" >>$log; }
+
+step "Step 1 of 4: preparing the disk"
+case $disk in *[0-9]) p=${disk}p ;; *) p=$disk ;; esac
+umount -R $t 2>/dev/null || true
+wipefs -af "$disk"* >>$log
+parted -s "$disk" mklabel gpt mkpart ESP fat32 1MiB 513MiB set 1 esp on mkpart root ext4 513MiB 100% >>$log
+partprobe "$disk"; udevadm settle
+mkfs.vfat -F32 -n BELLS-EFI "${p}1" >>$log
+mkfs.ext4 -qF -L bells "${p}2" >>$log
+mkdir -p $t; mount "${p}2" $t
+
+step "Step 2 of 4: copying the system (a few minutes)"
+cp -a $src/. $t/
+mkdir -p $t/boot/efi; mount "${p}1" $t/boot/efi
+
+step "Step 3 of 4: settings"
+cat > $t/etc/fstab <<F
+UUID=$(blkid -s UUID -o value "${p}2") / ext4 defaults,errors=remount-ro 0 1
+UUID=$(blkid -s UUID -o value "${p}1") /boot/efi vfat umask=0077 0 2
+F
+echo bluebird-bells > $t/etc/hostname
+printf '127.0.0.1 localhost bluebird-bells\n::1 localhost\n' > $t/etc/hosts
+ln -sf ../run/systemd/resolve/stub-resolv.conf $t/etc/resolv.conf
+ln -sf "/usr/share/zoneinfo/$zone" $t/etc/localtime
+echo "$zone" > $t/etc/timezone
+for d in dev proc sys run; do mount --rbind /$d $t/$d; mount --make-rslave $t/$d; done
+chroot $t useradd --create-home --shell /bin/bash --groups sudo admin
+printf 'admin:%s\n' "$pass" | chroot $t chpasswd
+unset pass
+chroot $t systemctl disable bluebird-setup >>$log
+
+step "Step 4 of 4: making the PC start from its disk"
+chroot $t update-initramfs -u >>$log
+chroot $t grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=debian --force-extra-removable --uefi-secure-boot >>$log
+chroot $t update-grub >>$log
+sync
+umount -R $t
+trap - ERR
+ui --msgbox "BlueBird Bells is installed.\n\nPress Enter, then remove the USB stick when the screen goes dark.\n\nWhen the bell screen appears, open Settings to create a PIN, choose the sound card, and set up your schedule." 15 70 || true
+systemctl reboot

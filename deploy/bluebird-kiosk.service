@@ -21,7 +21,7 @@ TimeoutStopSec=5
 UtmpIdentifier=tty1
 UtmpMode=user
 ExecStartPre=/bin/sh -c 'for i in $(seq 30); do curl -so /dev/null http://localhost:$BELLS_PORT/ && exit 0; sleep 1; done; exit 1'
-ExecStart=/usr/bin/cage -- /usr/bin/chromium --kiosk --incognito --no-first-run --disable-translate --ozone-platform=wayland http://localhost:${BELLS_PORT}/
+ExecStart=/usr/bin/cage -s -- /usr/bin/chromium --kiosk --incognito --no-first-run --disable-translate --ozone-platform=wayland http://localhost:${BELLS_PORT}/
 Restart=always
 RestartSec=3
 

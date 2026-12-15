@@ -15,6 +15,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .audio import devices
 from .engine import Busy
 from .schedule import Invalid, validate
 from .store import Conflict
@@ -199,7 +200,7 @@ def make_server(host, port, store, sounds, engine):
                 "day_types": [{"id": k, "name": t["name"], "bells": t["bells"]}
                               for k, t in cfg["day_types"].items()],
                 "configured": any(cfg["week"].values()) or bool(cfg["calendar"]),
-                "playing": engine.current, "problems": problems,
+                "needs_pin": not store.get("pin"), "playing": engine.current, "problems": problems,
                 "authed": self.authed(), "desk": self.authed() or self.at_desk()})
 
         def healthz(self):
@@ -243,6 +244,34 @@ def make_server(host, port, store, sounds, engine):
             token = sessions.login(self.json_body().get("pin"))
             self.send(200, {"ok": True}, headers=[
                 ("Set-Cookie", "bells=%s; HttpOnly; SameSite=Strict; Path=/" % token)])
+
+        def first_pin(self):
+            """Only before any PIN exists, and only at the bell computer itself."""
+            if store.get("pin") or not self.at_desk():
+                raise Deny(403, "A PIN is already set" if store.get("pin") else "Set the PIN at the bell computer")
+            store.set_pin(str(self.json_body().get("pin", "")))
+            self.note("PIN created")
+            self.send(200, {"ok": True})
+
+        def get_audio(self):
+            self.need_pin()
+            self.send(200, {"devices": devices(), "device": engine.player.device, "volume": engine.player.volume})
+
+        def set_audio(self):
+            self.need_pin()
+            b = self.json_body()
+            device, volume = b.get("device"), b.get("volume")
+            if device is not None and device not in [d["id"] for d in devices()]:
+                raise ValueError("That sound card is not connected")
+            if volume is not None and (type(volume) is not int or not 0 <= volume <= 100):
+                raise ValueError("Volume must be 0 to 100")
+            if device is not None:
+                store.set("audio_device", device)
+            if volume is not None:
+                store.set("volume", str(volume))
+            engine.player.use(device, volume)
+            self.note("Sound output changed")
+            self.send(200, {"ok": True})
 
         def logout(self):
             with sessions.lock:
@@ -301,6 +330,8 @@ def make_server(host, port, store, sounds, engine):
         ("POST", "/api/ring"): H.ring, ("POST", "/api/stop"): H.stop,
         ("POST", "/api/today"): H.today, ("POST", "/api/mute"): H.mute,
         ("POST", "/api/login"): H.login, ("POST", "/api/logout"): H.logout, ("POST", "/api/pin"): H.pin,
+        ("POST", "/api/first-pin"): H.first_pin,
+        ("GET", "/api/audio"): H.get_audio, ("POST", "/api/audio"): H.set_audio,
         ("GET", "/api/config"): H.get_config, ("PUT", "/api/config"): H.put_config,
         ("GET", "/api/sound"): H.get_sound, ("POST", "/api/sound"): H.add_sound,
         ("DELETE", "/api/sound"): H.delete_sound, ("POST", "/api/sound/test"): H.test_sound,

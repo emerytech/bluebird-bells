@@ -40,3 +40,4 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.5rem;bo
 @media(max-width:850px){.home{grid-template-columns:1fr}.actions button{min-height:76px;font-size:1.05rem}}
 @media(min-width:851px){body:has(.home){height:100vh}}
 @media(min-width:1600px) and (min-height:900px){html,body{font-size:21px}.clock{font-size:min(7rem,7.4vw)}.next strong{font-size:2.6rem}.actions button{min-height:150px;font-size:1.5rem}.bells li{font-size:1.25rem;grid-template-columns:8rem 1fr auto}}
+input[type=range]{width:100%;padding:0}

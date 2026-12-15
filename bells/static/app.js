@@ -1,6 +1,7 @@
 'use strict';
 const $ = id => document.getElementById(id);
 const DAYS = {mon:'Monday',tue:'Tuesday',wed:'Wednesday',thu:'Thursday',fri:'Friday',sat:'Saturday',sun:'Sunday'};
+const onBellPC = location.hostname === 'localhost';   // its browser has no sound of its own
 let S = null, offset = 0, lost = false, view = 'home', draft = null, drawn = '', misses = 0;
 
 // All text goes in as text nodes, so names typed by staff can never become markup.
@@ -52,6 +53,18 @@ function pin(then) {
     await api('POST', '/api/login', {pin: i.value}); await refresh(); await then();
   }]]);
   i.focus();
+}
+
+function firstPin(then) {
+  const box = t => h('input', {type: 'password', inputMode: 'numeric', autocomplete: 'off', required: true, 'aria-label': t});
+  const a = box('New PIN'), b = box('Repeat PIN');
+  dialog('Create a Settings PIN', [h('p', {}, 'Anyone with this PIN can change the bells. Use 6 to 12 digits.'),
+    h('label', {}, 'New PIN', a), h('label', {}, 'Repeat PIN', b)], [['Create PIN', async () => {
+    if (a.value !== b.value) throw new Error('The PINs do not match');
+    await api('POST', '/api/first-pin', {pin: a.value});
+    await api('POST', '/api/login', {pin: a.value}); await refresh(); await then();
+  }]]);
+  a.focus();
 }
 
 const ringNow = () => dialog('Ring the bell now?', [h('p', {}, 'This plays over the whole PA right away.')],
@@ -124,10 +137,10 @@ async function refresh() {
 }
 
 // Settings
-const openSettings = () => S.authed ? act(loadSettings)() : pin(loadSettings);
+const openSettings = () => S.authed ? act(loadSettings)() : S.needs_pin && S.desk ? firstPin(loadSettings) : pin(loadSettings);
 async function loadSettings() {
-  const r = await api('GET', '/api/config'), log = await api('GET', '/api/log');
-  draft = {...r, log: log.rows, dirty: false}; view = 'settings'; drawSettings();
+  const r = await api('GET', '/api/config'), log = await api('GET', '/api/log'), audio = await api('GET', '/api/audio');
+  draft = {...r, audio, log: log.rows, dirty: false}; view = 'settings'; drawSettings();
 }
 function leave() {
   if (draft.dirty && !confirm('Leave without saving your changes?')) return;
@@ -170,6 +183,15 @@ function drawSettings() {
   const file = h('input', {type: 'file', accept: 'audio/*', 'aria-label': 'Sound file'});
   const p1 = h('input', {type: 'password', inputMode: 'numeric', autocomplete: 'off', placeholder: '6 to 12 digits', 'aria-label': 'New PIN'});
   const reloadSounds = async () => { draft.sounds = (await api('GET', '/api/config')).sounds; drawSettings(); };
+  const au = draft.audio, vol = h('input', {type: 'range', min: 0, max: 100, step: 5, value: au.volume ?? 50, 'aria-label': 'Volume',
+    oninput: () => { volText.textContent = vol.value + '%'; }, onchange: () => tryIt(async () => {
+      await api('POST', '/api/audio', {volume: +vol.value}); au.volume = +vol.value; })()});
+  const volText = h('span', {}, au.volume === null ? 'Not set' : au.volume + '%');
+  const card = h('select', {'aria-label': 'Sound card', onchange: () => card.value && tryIt(async () => {
+    await api('POST', '/api/audio', {device: card.value}); au.device = card.value; })()},
+    au.devices.some(d => d.id === au.device) ? [] : h('option', {value: ''}, 'Choose a sound card'),
+    au.devices.map(d => h('option', {value: d.id}, d.name)));
+  if (au.devices.some(d => d.id === au.device)) card.value = au.device;
   const tryIt = fn => async () => { try { await fn(); } catch (e) { alert(e.message); } };
 
   $('app').replaceChildren(h('div', {className: 'settings'},
@@ -187,10 +209,14 @@ function drawSettings() {
         field(e, 'note', {className: 'grow', 'aria-label': 'Reason'}), select(e, 'day_type', typeOpts, {'aria-label': 'Schedule'}),
         h('button', {'aria-label': 'Remove ' + e.note, onclick: redo(() => c.calendar.splice(i, 1))}, 'Remove'))),
       h('div', {}, h('button', {onclick: redo(() => { const d = S.now.slice(0, 10); c.calendar.push({start: d, end: d, note: 'No school', day_type: null}); })}, 'Add dates'))),
+    h('section', {className: 'card stack'}, h('h2', {}, 'Sound output'),
+      h('p', {className: 'soft'}, 'Changes here apply right away. Start low, then use Test on PA below.'),
+      au.devices.length ? h('label', {}, 'Sound card', card) : h('p', {className: 'failed'}, 'No sound card found. Plug one in, then reopen Settings.'),
+      h('label', {}, 'Volume', h('div', {className: 'row'}, h('div', {className: 'grow'}, vol), volText))),
     h('section', {className: 'card stack'}, h('h2', {}, 'Sounds'),
       h('p', {className: 'soft'}, 'Test on PA plays over the whole school.'),
       draft.sounds.map(s => h('div', {className: 'row'}, h('span', {className: 'grow'}, s),
-        h('button', {onclick: () => new Audio('/api/sound?name=' + encodeURIComponent(s)).play().catch(e => alert(e.message))}, 'Listen here'),
+        !onBellPC && h('button', {onclick: () => new Audio('/api/sound?name=' + encodeURIComponent(s)).play().catch(e => alert(e.message))}, 'Listen here'),
         h('button', {onclick: () => confirm('Play ' + s + ' over the PA now?') && tryIt(() => api('POST', '/api/sound/test?name=' + encodeURIComponent(s)))()}, 'Test on PA'),
         h('button', {className: 'danger', onclick: () => confirm('Delete ' + s + '?') && tryIt(async () => { await api('DELETE', '/api/sound?name=' + encodeURIComponent(s)); await reloadSounds(); })()}, 'Delete'))),
       h('div', {className: 'row'}, name, file, h('button', {onclick: tryIt(async () => {

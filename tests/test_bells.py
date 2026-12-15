@@ -17,6 +17,11 @@ MON = datetime(2026, 12, 14, 7, 59, 59)
 
 
 class FakePlayer:
+    device, volume = None, None
+
+    def use(self, device=None, volume=None):
+        self.device, self.volume = device or self.device, volume if volume is not None else self.volume
+
     def __init__(self):
         self.played, self.result, self.stops = [], ("rang", ""), 0
 
@@ -252,7 +257,8 @@ class WebTests(Base):
             ("POST", "/api/today", {"day_type": "early-out"}), ("POST", "/api/mute", {"muted": True})]
     PIN = [("GET", "/api/config", None), ("PUT", "/api/config", {}), ("POST", "/api/pin", {"pin": "111111"}),
            ("GET", "/api/sound?name=chime", None), ("POST", "/api/sound?name=x", {}),
-           ("DELETE", "/api/sound?name=tone", None), ("POST", "/api/sound/test?name=tone", {}), ("GET", "/api/log", None)]
+           ("DELETE", "/api/sound?name=tone", None), ("POST", "/api/sound/test?name=tone", {}), ("GET", "/api/log", None),
+           ("GET", "/api/audio", None), ("POST", "/api/audio", {"volume": 40})]
 
     def test_desk_actions(self):
         for m, p, b in self.DESK:
@@ -270,6 +276,23 @@ class WebTests(Base):
                 self.assertNotIn(self.call(m, p, b)[0], (401, 403), p)
         self.assertEqual(self.call("POST", "/api/pin", {"pin": "246802"})[0], 200)
         self.assertEqual(self.call("GET", "/api/log")[0], 401)                     # old session ended
+
+    def test_first_pin_only_once_and_only_at_desk(self):
+        self.assertEqual(self.call("POST", "/api/first-pin", {"pin": "999999"})[0], 403)    # already set
+        self.store.run("DELETE FROM kv WHERE k='pin'")
+        self.assertTrue(self.call("GET", "/api/status")[1]["needs_pin"])
+        self.assertEqual(self.call("POST", "/api/first-pin", {"pin": "999999"}, host="bells.lan")[0], 403)
+        self.assertEqual(self.call("POST", "/api/first-pin", {"pin": "12"})[0], 400)
+        self.assertEqual(self.call("POST", "/api/first-pin", {"pin": "999999"})[0], 200)
+        self.assertEqual(self.call("POST", "/api/first-pin", {"pin": "888888"})[0], 403)
+        self.assertEqual(self.call("POST", "/api/login", {"pin": "999999"})[0], 200)
+
+    def test_audio_validation(self):
+        self.call("POST", "/api/login", {"pin": "135790"})
+        self.assertEqual(self.call("POST", "/api/audio", {"volume": 101})[0], 400)
+        self.assertEqual(self.call("POST", "/api/audio", {"device": "file:/etc/x"})[0], 400)
+        self.assertEqual(self.call("POST", "/api/audio", {"volume": 35})[0], 200)
+        self.assertEqual((self.player.volume, self.store.get("volume")), (35, "35"))
 
     def test_lockout(self):
         for _ in range(5):

@@ -23,9 +23,7 @@ audio)
     set -- "$BELLS_DATA"/sounds/*.wav
     runuser -u bells -- aplay -q -D "$dev" "$1" || { echo "The test failed. Nothing was changed."; exit 1; }
   fi
-  grep -v '^BELLS_AUDIO_DEVICE=' "$env" > "$env.new" || true
-  echo "BELLS_AUDIO_DEVICE=$dev" >> "$env.new"
-  chmod 644 "$env.new"; mv "$env.new" "$env"
+  runuser -u bells -- env BELLS_DATA="$BELLS_DATA" PYTHONDONTWRITEBYTECODE=1 python3 -m bells set-audio "$dev"
   systemctl restart bluebird-bells
   echo "Saved. Bells now use $dev" ;;
 status)

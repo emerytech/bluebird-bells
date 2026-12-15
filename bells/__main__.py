@@ -1,4 +1,4 @@
-"""python3 -m bells serve | set-pin"""
+"""python3 -m bells serve | set-pin | set-audio DEVICE"""
 import getpass
 import os
 import signal
@@ -35,10 +35,14 @@ def main():
         except ValueError as e:
             sys.exit(str(e))
         return print("PIN saved")
+    if command == "set-audio" and len(sys.argv) == 3:
+        return store.set("audio_device", sys.argv[2])
     if command != "serve":
         sys.exit(__doc__)
     sounds = Sounds(os.path.join(data, "sounds"))
     player = Player(env("BELLS_PLAYER"), env("BELLS_AUDIO_DEVICE", "default"))
+    volume = store.get("volume")
+    player.use(store.get("audio_device"), int(volume) if volume else None)
     engine = Engine(store, sounds, player, on_tick=lambda: notify(b"WATCHDOG=1"))
     server = make_server(env("BELLS_HOST", "127.0.0.1"), int(env("BELLS_PORT", "8420")), store, sounds, engine)
     engine.start()

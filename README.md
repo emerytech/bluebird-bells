@@ -6,15 +6,19 @@ the front office a clock, the next bell, and buttons to ring, change or mute tod
 
 Routine bells only. This is not an emergency or lockdown alert system.
 
-## Install (Debian 13 or newer, minimal install, no desktop)
+## Install on a blank PC
+
+Use the USB installer: [step-by-step Dell guide](docs/INSTALL_DELL.md).
+
+## Install on existing Debian (13 or newer, minimal install, no desktop)
 
     sudo deploy/install.sh
 
 Then:
 
-1. `sudo bluebird-bells set-pin` chooses the Settings PIN.
-2. `sudo bluebird-bells audio` lists the sound cards, saves your choice and plays a test.
-   Set the level with `alsamixer`, then `sudo alsactl store`. Start low.
+1. Open Settings on the screen and create a PIN.
+2. Under Sound output, choose the sound card and volume. Start low.
+   Without a screen, use `sudo bluebird-bells set-pin` and `sudo bluebird-bells audio`.
 3. Set the time zone: `sudo timedatectl set-timezone America/Chicago`.
 4. In Settings, edit the sample schedules and assign one to each weekday.
    **No bell rings until a weekday or date has a schedule.**

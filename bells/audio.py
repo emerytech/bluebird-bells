@@ -93,6 +93,36 @@ def cards(path="/proc/asound/cards"):
         return []
 
 
+def devices():
+    """ALSA outputs staff can choose from, as [{"id", "name"}]."""
+    try:
+        out = subprocess.run(["aplay", "-L"], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    lines, found = out.splitlines(), []
+    for i, line in enumerate(lines):
+        if line.startswith("plughw:"):
+            name = lines[i + 1].strip() if i + 1 < len(lines) and lines[i + 1].startswith(" ") else line
+            found.append({"id": line.strip(), "name": name})
+    return found
+
+
+def set_volume(device, percent):
+    """Set the card's main level. Best effort: a bell still plays if the card has no mixer."""
+    card = re.search(r"CARD=([^,]+)", device or "")
+    base = ["amixer", "-q"] + (["-c", card.group(1)] if card else [])
+    try:
+        out = subprocess.run([a for a in base if a != "-q"] + ["scontrols"],
+                             capture_output=True, text=True, timeout=5).stdout
+        names = re.findall(r"'([^']+)',0", out)
+        known = [n for n in ("Master", "PCM", "Speaker", "Headphone", "Line Out") if n in names]
+        for i, name in enumerate(known):
+            subprocess.run(base + ["sset", name, "%d%%" % (percent if i == 0 else 100), "unmute"],
+                           capture_output=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+
+
 class Player:
     """Plays one file at a time. play() blocks and returns (status, detail)."""
 
@@ -106,9 +136,16 @@ class Player:
         else:
             self.command = None
         self.device = device if not command and self.command and self.command[0] == "aplay" else None
+        self.volume = None             # percent, or None to leave the mixer alone
         self.lock = threading.Lock()
         self.proc = None
         self.stopped = False
+
+    def use(self, device=None, volume=None):
+        if device and self.device:
+            self.device, self.command = device, ["aplay", "-q", "-D", device]
+        if volume is not None:
+            self.volume = volume
 
     def problem(self):
         if not self.command or not shutil.which(self.command[0]):
@@ -130,6 +167,8 @@ class Player:
     def play(self, path):
         if self.problem():
             return "failed", self.problem()
+        if self.device and self.volume is not None:
+            set_volume(self.device, self.volume)   # every time, so a replugged card is right too
         try:
             with self.lock:
                 self.stopped = False

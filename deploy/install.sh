@@ -27,7 +27,7 @@ chown -R root:root /opt/bluebird-bells
 chmod -R u=rwX,go=rX /opt/bluebird-bells
 [ -f /etc/bluebird-bells.env ] || cat > /etc/bluebird-bells.env <<'ENV'
 BELLS_DATA=/var/lib/bluebird-bells
-# Set this with: sudo bluebird-bells audio
+# Used until a sound card is chosen in Settings.
 BELLS_AUDIO_DEVICE=default
 # 127.0.0.1 = this computer only. 0.0.0.0 = other computers too (PIN required).
 BELLS_HOST=127.0.0.1
@@ -51,6 +51,9 @@ PAM
   install -m 644 deploy/bluebird-kiosk.service /etc/systemd/system/
 fi
 systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+[ $kiosk = no ] || systemctl enable bluebird-kiosk
+systemctl enable bluebird-bells
+[ -d /run/systemd/system ] || { echo "Installed into an image; services start at boot."; exit 0; }
 systemctl daemon-reload
 if [ $kiosk = yes ]; then
   # D-Bus must learn about the polkit account installed above, or the display
@@ -58,12 +61,10 @@ if [ $kiosk = yes ]; then
   systemctl reload dbus
   systemctl restart polkit
 fi
-systemctl enable bluebird-bells
 systemctl restart bluebird-bells
-if [ $kiosk = yes ]; then systemctl enable bluebird-kiosk; systemctl restart bluebird-kiosk; fi
+[ $kiosk = no ] || systemctl restart bluebird-kiosk
 cat <<'DONE'
 
-Installed. Two steps left:
-  sudo bluebird-bells set-pin   choose the Settings PIN
-  sudo bluebird-bells audio     choose the sound card and play a test
+Installed. Open Settings on the screen to create a PIN, then pick the sound card
+and volume. Without a screen, use: sudo bluebird-bells set-pin, then audio.
 DONE
