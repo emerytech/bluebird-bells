@@ -84,6 +84,15 @@ class Sounds:
             w.writeframes(buf.tobytes())
 
 
+def cards(path="/proc/asound/cards"):
+    """Sound cards on this Linux machine as [(id, name)]."""
+    try:
+        with open(path) as f:
+            return re.findall(r"^\s*\d+ \[(\S+)\s*\]: (.+)$", f.read(), re.M)
+    except OSError:
+        return []
+
+
 class Player:
     """Plays one file at a time. play() blocks and returns (status, detail)."""
 
@@ -96,6 +105,7 @@ class Player:
             self.command = ["afplay"]
         else:
             self.command = None
+        self.device = device if not command and self.command and self.command[0] == "aplay" else None
         self.lock = threading.Lock()
         self.proc = None
         self.stopped = False
@@ -103,6 +113,18 @@ class Player:
     def problem(self):
         if not self.command or not shutil.which(self.command[0]):
             return "No audio player is installed (aplay)"
+        return None
+
+    def device_problem(self, found=None):
+        """A missing or unplugged sound card, noticed before the next bell needs it."""
+        if not self.device:
+            return None
+        ids = [c[0] for c in (cards() if found is None else found)]
+        want = re.search(r"CARD=([^,]+)", self.device)
+        if not ids:
+            return "No sound card was found"
+        if want and want.group(1) not in ids:
+            return "The sound card for bells is unplugged (%s)" % want.group(1)
         return None
 
     def play(self, path):

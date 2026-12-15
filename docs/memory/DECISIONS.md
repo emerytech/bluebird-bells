@@ -14,3 +14,9 @@ A bell at the wrong time is worse than a logged miss.
 
 ## 2026-12-15 — Desk buttons need no PIN on the bell computer
 Front-office speed matters and the counter is staffed. Remote use needs the PIN.
+
+## 2026-12-15 — Linux first, other platforms later
+Owner wants Windows, macOS, iOS and Android eventually, but only after Linux is fully working.
+
+## 2026-12-15 — Debian 13 is the supported system
+Tested end to end there. Debian 12's display package crashes (KI-004).

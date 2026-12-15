@@ -8,7 +8,17 @@
   then run beside the old bells with output disconnected and compare history.
 
 ## 📋 Planned
-- None yet.
+- **Cross-platform install** (priority medium, risk high, depends_on: Linux hardware trial complete).
+  Windows and macOS: run the full scheduler as a background service with a native installer.
+  iOS and Android: control app for a bell computer first. Phones and tablets suspend background
+  apps, so using one as the bell player itself needs a feasibility check against the
+  exactly-once rule before it is promised.
+  Affects: audio player, service wrapper, clock check, installers, remote access (KI-002).
+- **Audio wiring guide** (priority medium, risk low, depends_on: Valcom model and input confirmed).
+  Easy illustrated steps: audio output to RJ45 adapter, dedicated cable run, punch down on a 66 block
+  into an existing manual bell or intercom system. Covers pinout, mono, isolation, level setting,
+  testing, rollback, and never connecting the audio cable to a network switch.
+  Relay-triggered bells are a separate case and need a relay output the app does not have yet.
 
 ## 💡 Backlog
 - HTTPS for remote access (KI-002).

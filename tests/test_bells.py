@@ -6,7 +6,7 @@ import threading
 import unittest
 from datetime import date, datetime, timedelta
 
-from bells.audio import Player, Sounds
+from bells.audio import Player, Sounds, cards
 from bells.engine import Busy, Engine
 from bells.schedule import DAYS, Invalid, default_config, resolve, validate
 from bells.store import Conflict, Store
@@ -22,6 +22,8 @@ class FakePlayer:
 
     def problem(self):
         return None
+
+    device_problem = problem
 
     def play(self, path):
         self.played.append(os.path.basename(path))
@@ -137,7 +139,8 @@ class EngineTests(Base):
         self.at("08:00:00")
         self.assertEqual(len(self.player.played), 2)
         self.assertEqual(self.statuses(), [("08:00:00", "failed")])
-        self.assertIn("device busy", self.engine.problems()[-1])
+        self.assertIn("8:00 AM did not play", self.engine.problems()[-1])
+        self.assertEqual(self.store.rows("SELECT detail FROM rings")[0]["detail"], "device busy")
 
     def test_scheduled_outranks_manual(self):
         self.at("07:59:59")
@@ -196,6 +199,20 @@ class AudioTests(unittest.TestCase):
             self.assertEqual(Player("true").play(s.path("tone"))[0], "rang")
             self.assertEqual(Player("false").play(s.path("tone"))[0], "failed")
             self.assertEqual(Player("no-such-player").play(s.path("tone"))[0], "failed")
+
+    def test_card_detection(self):
+        with tempfile.NamedTemporaryFile("w", suffix="cards") as f:
+            f.write(" 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n                      HDA Intel PCH at 0x1\n"
+                    " 1 [CODEC          ]: USB-Audio - USB Audio CODEC\n                      Burr-Brown\n")
+            f.flush()
+            found = cards(f.name)
+        self.assertEqual([c[0] for c in found], ["PCH", "CODEC"])
+        p = Player("true")
+        self.assertIsNone(p.device_problem([]))
+        p.device = "plughw:CARD=CODEC,DEV=0"
+        self.assertIsNone(p.device_problem(found))
+        self.assertIn("unplugged", p.device_problem(found[:1]))
+        self.assertIn("No sound card", p.device_problem([]))
 
     def test_stop(self):
         p, out = Player("sleep"), []

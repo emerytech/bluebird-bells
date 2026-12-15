@@ -75,7 +75,7 @@ _clock = {"at": -999.0, "ok": None}
 
 def clock_synced():
     """True/False on Linux with systemd, None where it cannot be determined."""
-    if time.monotonic() - _clock["at"] > 60:
+    if time.monotonic() - _clock["at"] > (60 if _clock["ok"] else 5):
         _clock["at"] = time.monotonic()
         try:
             r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],

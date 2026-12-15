@@ -123,13 +123,15 @@ class Engine:
         out = []
         if self.last_tick_mono is None or time.monotonic() - self.last_tick_mono > 5:
             out.append("The bell scheduler has stopped" + (": " + self.error if self.error else ""))
-        if self.player.problem():
-            out.append(self.player.problem())
+        audio = self.player.problem() or self.player.device_problem()
+        if audio:
+            out.append(audio)
         last = self.store.rows("SELECT * FROM rings WHERE kind IN ('scheduled','manual') "
                                "AND status NOT IN ('ringing','muted') ORDER BY day DESC, at DESC, id DESC LIMIT 1")
         if last and last[0]["status"] in ("failed", "missed"):
             r = last[0]
-            out.append("%s at %s %s%s" % (r["label"], r["at"][:5],
-                       "was missed while the system was off" if r["status"] == "missed" else "did not play",
-                       ": " + r["detail"] if r["detail"] else ""))
+            at = datetime.strptime(r["at"], "%H:%M:%S").strftime("%I:%M %p").lstrip("0")
+            out.append("%s at %s %s" % (r["label"], at,
+                       "was missed while the system was off" if r["status"] == "missed"
+                       else "did not play. Check the sound card and its cable. Details are in Settings, History."))
         return out

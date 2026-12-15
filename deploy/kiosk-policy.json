@@ -1,0 +1,9 @@
+{
+  "URLBlocklist": ["*"],
+  "URLAllowlist": ["http://localhost"],
+  "DeveloperToolsAvailability": 2,
+  "DownloadRestrictions": 3,
+  "PasswordManagerEnabled": false,
+  "TranslateEnabled": false,
+  "PrintingEnabled": false
+}

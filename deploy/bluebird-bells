@@ -1,0 +1,36 @@
+#!/bin/sh
+# sudo bluebird-bells set-pin | audio | status
+set -eu
+env=/etc/bluebird-bells.env
+[ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
+cd /opt/bluebird-bells
+# shellcheck disable=SC1090
+. "$env"
+
+case "${1:-}" in
+set-pin)
+  exec runuser -u bells -- env BELLS_DATA="$BELLS_DATA" PYTHONDONTWRITEBYTECODE=1 python3 -m bells set-pin ;;
+audio)
+  list=$(aplay -L 2>/dev/null | grep '^plughw:' || true)
+  [ -n "$list" ] || { echo "No sound card found. Plug in the USB audio interface and try again."; exit 1; }
+  echo "Sound cards:"; echo "$list" | cat -n
+  printf 'Number to use for bells: '; read -r n
+  case "$n" in ''|*[!0-9]*) echo "Not a number on the list"; exit 1 ;; esac
+  dev=$(echo "$list" | sed -n "${n}p")
+  [ -n "$dev" ] || { echo "Not a number on the list"; exit 1; }
+  printf 'Play a test through %s now? This goes over the PA if it is connected. [y/N] ' "$dev"; read -r yes
+  if [ "$yes" = y ] || [ "$yes" = Y ]; then
+    set -- "$BELLS_DATA"/sounds/*.wav
+    runuser -u bells -- aplay -q -D "$dev" "$1" || { echo "The test failed. Nothing was changed."; exit 1; }
+  fi
+  grep -v '^BELLS_AUDIO_DEVICE=' "$env" > "$env.new" || true
+  echo "BELLS_AUDIO_DEVICE=$dev" >> "$env.new"
+  chmod 644 "$env.new"; mv "$env.new" "$env"
+  systemctl restart bluebird-bells
+  echo "Saved. Bells now use $dev" ;;
+status)
+  systemctl --no-pager --lines=5 status bluebird-bells || true
+  curl -s --max-time 5 "http://localhost:$BELLS_PORT/healthz" || echo "The bell service is not answering"
+  echo ;;
+*) echo "Usage: sudo bluebird-bells set-pin | audio | status"; exit 1 ;;
+esac

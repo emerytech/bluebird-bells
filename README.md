@@ -6,21 +6,24 @@ the front office a clock, the next bell, and buttons to ring, change or mute tod
 
 Routine bells only. This is not an emergency or lockdown alert system.
 
-## Install (Debian 12 or newer, minimal install, no desktop)
+## Install (Debian 13 or newer, minimal install, no desktop)
 
     sudo deploy/install.sh
 
-Then set the PIN with the command it prints, and:
+Then:
 
-1. Find the USB audio interface with `aplay -L`. Put its `plughw:` name in
-   `/etc/bluebird-bells.env` as `BELLS_AUDIO_DEVICE`, then `sudo systemctl restart bluebird-bells`.
-2. Set the level with `alsamixer`, then `sudo alsactl store`. Start low.
+1. `sudo bluebird-bells set-pin` chooses the Settings PIN.
+2. `sudo bluebird-bells audio` lists the sound cards, saves your choice and plays a test.
+   Set the level with `alsamixer`, then `sudo alsactl store`. Start low.
 3. Set the time zone: `sudo timedatectl set-timezone America/Chicago`.
 4. In Settings, edit the sample schedules and assign one to each weekday.
    **No bell rings until a weekday or date has a schedule.**
 5. In the BIOS, turn on "AC Power Recovery" so the PC starts after an outage.
 
 Files are mono and play on both channels. Wire one channel only; never join left and right.
+
+`sudo bluebird-bells status` shows whether everything is healthy. To update, run the installer
+again from a newer copy; schedules and settings are kept.
 
 ## Who can do what
 
