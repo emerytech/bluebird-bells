@@ -61,15 +61,15 @@ start, put the file in `bells/sounds/` before building the installer or the upda
 
 **Settings, Updates** installs new versions. Schedules, PIN, sounds and history are kept.
 
-1. Copy the `bluebird-bells-VERSION.bbu` file to a normal USB stick and plug it into the bell PC.
-2. Open **Settings**, scroll to **Updates**, click **Check for updates**, then **Install**.
+Open **Settings**, scroll to **Updates**, click **Check for updates**, then **Install**. It looks online at the
+latest GitHub release. Without internet, first plug in a normal USB stick with the `.bbu` file on it.
 
 It waits until no bell is due for two minutes, then the screen restarts. If the new version does not start,
 or the power goes out partway, the old version comes back by itself and the screen says so. Files not signed
 with the BlueBird Bells key are refused. No network is needed unless an update adds a system package.
 
-To update over the internet instead, set `BELLS_UPDATE_URL` in `/etc/bluebird-bells.env` to the https
-address of the newest `.bbu` file and restart `bluebird-bells`. Nothing installs without someone clicking Install.
+Nothing installs without someone clicking Install. To turn off online checks, empty `BELLS_UPDATE_URL` in
+`/etc/bluebird-bells.env`.
 
 ### One time only: PCs on version 0.1.0
 
@@ -91,6 +91,12 @@ Those have no Updates section. Do this outside school hours with the PC online.
 Raise `VERSION` in `bells/__init__.py`, rewrite `deploy/NOTES.txt`, run the tests, then `deploy/make-update.sh`.
 It signs with `~/.config/bluebird-bells/update-signing.pem`. Keep a backup of that key somewhere safe and
 private: without it, installed PCs cannot accept new updates, and anyone who has it can make one.
+
+Publish it as the latest GitHub release, under the fixed name PCs look for:
+
+    gh release create vVERSION dist/bluebird-bells.bbu --notes-file deploy/NOTES.txt
+
+Never publish `bluebird-bells-update.tar.gz` or an ISO built with the school's own sounds in `bells/sounds/`.
 
 ## Build the image
 

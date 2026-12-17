@@ -36,3 +36,6 @@ The web service has no root rights; it only leaves a request file. A root servic
 signature, waits for a gap between bells, and restores the old version on failure or power loss. The database
 is never rolled back, because that could ring a bell twice. Migrations must therefore stay readable by the
 previous version.
+
+## 2026-12-17 — Public repo, updates from GitHub releases
+Installed PCs can then fetch updates without a login. Trust comes from the signature, not the download site.

@@ -246,7 +246,7 @@ function drawUpdates() {
   el.replaceChildren(h('div', {className: 'stack'}, h('h2', {}, 'Updates'), h('p', {}, 'This is version ' + u.current + '.'),
     !u.supported ? h('p', {className: 'soft'}, 'Updates are not set up on this computer.') : [
       h('p', {id: 'upmsg', role: 'status', className: u.state === 'failed' ? 'failed' : 'soft'},
-        u.busy ? u.message + '…' : u.message || 'Plug in a USB stick with the update file on it, then check.'),
+        u.busy ? u.message + '…' : u.message || 'This looks online and on any USB stick with an update file on it.'),
       u.state === 'ready' && !u.busy && u.notes && h('p', {}, u.notes),
       h('div', {className: 'row'},
         h('button', {disabled: u.busy, onclick: go('check')}, 'Check for updates'),

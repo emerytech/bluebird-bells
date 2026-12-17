@@ -54,7 +54,7 @@ BELLS_PORT=8420
 ENV
 grep -q '^BELLS_UPDATE_URL=' /etc/bluebird-bells.env || cat >> /etc/bluebird-bells.env <<'ENV'
 # https address of the newest .bbu update file. Empty = updates from USB only.
-BELLS_UPDATE_URL=
+BELLS_UPDATE_URL=https://github.com/emerytech/bluebird-bells/releases/latest/download/bluebird-bells.bbu
 ENV
 put 755 deploy/bluebird-bells /usr/local/bin/bluebird-bells
 put 755 deploy/bluebird-update /usr/local/sbin/bluebird-update
