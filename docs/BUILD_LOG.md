@@ -37,3 +37,13 @@ bundled school sounds, and an update package.
 cannot be set to silent from the front desk, and a volume of 0 now shows a warning.
 **Left off at:** arpeggio bundled, USB image rebuilt (not boot-tested), update tested over v0.1.0 in a container.
 **Known issues / follow-ups:** KI-001. The update package has not been run on the Dell yet.
+
+## 2026-12-17 — Updater (0.2.0)
+**What was done:** signed updates from Settings. Fixed a test that read this computer's own bundled sounds.
+**Files created/modified:** deploy/bluebird-update and units, install.sh, make-update.sh, web.py, app.js, tests.
+**Migrations added:** none.
+**Exactly-once verification:** the restart waits for two minutes without a bell, and claims are never rolled back.
+Tested under systemd in a Debian 13 container: by-hand 0.1.0 upgrade, offline update, tampered file refused,
+broken version rolled back, power cut mid-install recovered at boot.
+**Left off at:** ready for the Dell. The kiosk restart during an update was not part of the container test.
+**Follow-ups:** choose where online updates are hosted. KI-001.

@@ -5,6 +5,7 @@ import signal
 import socket
 import sys
 
+from . import VERSION
 from .audio import Player, Sounds
 from .engine import Engine
 from .store import Store
@@ -44,6 +45,10 @@ def main():
     volume = store.get("volume")
     player.use(store.get("audio_device"), int(volume) if volume else None)
     engine = Engine(store, sounds, player, on_tick=lambda: notify(b"WATCHDOG=1"))
+    if store.get("app_version") != VERSION:
+        now = engine.clock()
+        store.log(now.date().isoformat(), now.strftime("%H:%M:%S"), "change", "Now running version " + VERSION)
+        store.set("app_version", VERSION)
     server = make_server(env("BELLS_HOST", "127.0.0.1"), int(env("BELLS_PORT", "8420")), store, sounds, engine)
     engine.start()
     notify(b"READY=1")

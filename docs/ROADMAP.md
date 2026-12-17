@@ -4,6 +4,7 @@
 - **v0.1 core**: scheduler, audio, front-office screen, settings, installer.
 - **USB installer** for a blank Intel PC.
 - **Sound check, main-screen volume, bundled school sounds.**
+- **Updater in Settings**: signed files from USB, or online once hosting is chosen, with automatic rollback.
 
 ## 🔨 In Progress
 - **Hardware trial** (priority high, KI-001): install on the mini PC, test into the Valcom after hours,

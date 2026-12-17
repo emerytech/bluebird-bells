@@ -1,0 +1,1 @@
+Adds the sound check, volume on the main screen, and updates from Settings.

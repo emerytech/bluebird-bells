@@ -3,16 +3,22 @@ import json
 import os
 import tempfile
 import threading
+import types
 import unittest
 from datetime import date, datetime, timedelta
 from unittest import mock
 
+from bells import audio, web
 from bells.audio import Player, Sounds, cards
 from bells.engine import Busy, Engine
 from bells.schedule import DAYS, Invalid, default_config, resolve, validate
 from bells.store import Conflict, Store
 from bells.web import make_server
 
+audio.BUNDLED = os.devnull       # a sound someone added on this computer must not affect tests
+updater = types.ModuleType("updater")
+with open(os.path.join(os.path.dirname(__file__), "..", "deploy", "bluebird-update")) as f:
+    exec(compile(f.read(), "bluebird-update", "exec"), updater.__dict__)
 SOUNDS = ["chime", "tone", "double-tone"]
 MON = datetime(2026, 12, 14, 7, 59, 59)
 
@@ -252,6 +258,27 @@ class AudioTests(unittest.TestCase):
         self.assertEqual(out[0][0], "stopped")
 
 
+class UpdaterTests(unittest.TestCase):
+    def test_waits_for_a_gap_between_bells(self):
+        def at(now, bells, playing=None):
+            return updater.quiet({"now": "2026-12-14T" + now, "playing": playing,
+                                  "day": {"bells": [{"time": t} for t in bells]}})
+        self.assertTrue(at("08:05:00", ["08:00:00", "09:00:00"]))
+        self.assertFalse(at("08:58:30", ["08:00:00", "09:00:00"]))
+        self.assertFalse(at("09:00:10", ["08:00:00", "09:00:00"]))
+        self.assertFalse(at("08:05:00", [], {"label": "x"}))
+        self.assertFalse(at("23:58:00", []))
+
+    def test_versions_compare_as_numbers(self):
+        self.assertGreater(updater.number('VERSION = "0.10.0"'), updater.number('VERSION = "0.9.9"'))
+        with self.assertRaises(updater.Problem):
+            updater.number("VERSION = 'x'")
+
+    def test_damaged_file_is_refused(self):
+        with self.assertRaises(updater.Problem):
+            updater.unpack(b"not an update")
+
+
 class WebTests(Base):
     def setUp(self):
         super().setUp()
@@ -282,7 +309,8 @@ class WebTests(Base):
     PIN = [("GET", "/api/config", None), ("PUT", "/api/config", {}), ("POST", "/api/pin", {"pin": "111111"}),
            ("GET", "/api/sound?name=chime", None), ("POST", "/api/sound?name=x", {}),
            ("DELETE", "/api/sound?name=tone", None), ("POST", "/api/sound/test?name=tone", {}), ("GET", "/api/log", None),
-           ("GET", "/api/audio", None), ("POST", "/api/audio", {"volume": 40})]
+           ("GET", "/api/audio", None), ("POST", "/api/audio", {"volume": 40}),
+           ("GET", "/api/update", None), ("POST", "/api/update", {"action": "check"})]
 
     def test_desk_actions(self):
         for m, p, b in self.DESK:
@@ -334,6 +362,23 @@ class WebTests(Base):
         self.assertFalse(self.call("GET", "/api/status")[1]["sound_check"])
         self.call("POST", "/api/login", {"pin": "135790"})
         self.assertEqual(self.call("POST", "/api/sound/test?name=tone&device=file:/etc/x")[0], 400)
+
+    def test_update_requests(self):
+        self.call("POST", "/api/login", {"pin": "135790"})
+        want = os.path.join(self.tmp.name, "update-request")
+        ask = lambda a: self.call("POST", "/api/update", {"action": a})[0]
+        self.assertEqual(ask("check"), 400)                        # no updater on this computer
+        with mock.patch.object(web, "UPDATER", __file__), mock.patch.object(web, "UPDATES", self.tmp.name):
+            self.assertEqual(ask("rm -rf /"), 400)
+            self.assertEqual(ask("install"), 400)                  # nothing was found yet
+            self.assertFalse(os.path.exists(want))
+            self.assertEqual(ask("check"), 200)
+            with open(want) as f:
+                self.assertEqual(f.read(), "check")
+            self.assertTrue(self.call("GET", "/api/update")[1]["busy"])
+            with open(os.path.join(self.tmp.name, "status.json"), "w") as f:
+                json.dump({"state": "failed", "message": "old version back", "at": 1, "install": True}, f)
+            self.assertEqual(self.call("GET", "/api/status")[1]["update_failed"], "old version back")
 
     def test_lockout(self):
         for _ in range(5):

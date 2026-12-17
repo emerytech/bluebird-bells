@@ -7,5 +7,7 @@
 - `bells/web.py`: JSON API and static files. Loopback gets desk buttons; everything else needs a PIN.
 - `bells/static/`: front-office screen and settings.
 - `deploy/`: Debian installer, scheduler service with watchdog, cage + Chromium kiosk service.
+- `deploy/bluebird-update`: root updater. Settings writes `update-request`, a systemd path unit starts it, and
+  it reports through `/var/lib/bluebird-update/status.json`. `bluebird-recover` undoes an interrupted update at boot.
 
 A tick handles bells in `(last_tick, now]`. `last_tick` is saved, so a restart knows what it missed.

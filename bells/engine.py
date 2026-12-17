@@ -119,9 +119,12 @@ class Engine:
         threading.Thread(target=forever, args=(step,), daemon=True).start()
         threading.Thread(target=forever, args=(self.work_one,), daemon=True).start()
 
+    def ticking(self):
+        return self.last_tick_mono is not None and time.monotonic() - self.last_tick_mono <= 5
+
     def problems(self):
         out = []
-        if self.last_tick_mono is None or time.monotonic() - self.last_tick_mono > 5:
+        if not self.ticking():
             out.append("The bell scheduler has stopped" + (": " + self.error if self.error else ""))
         audio = self.player.problem() or self.player.device_problem()
         if audio:

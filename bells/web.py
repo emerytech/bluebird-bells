@@ -15,6 +15,7 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from . import VERSION
 from .audio import devices
 from .engine import Busy
 from .schedule import Invalid, validate
@@ -23,6 +24,8 @@ from .store import Conflict
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
          "/style.css": ("style.css", "text/css")}
+UPDATER = "/usr/local/sbin/bluebird-update"
+UPDATES = "/var/lib/bluebird-update"      # written by deploy/bluebird-update, which runs as root
 IDLE = 15 * 60
 MAX_FAILS, LOCKOUT = 5, 60
 
@@ -71,6 +74,14 @@ class Sessions:
             self.live.clear()
 
 
+def update_status():
+    try:
+        with open(os.path.join(UPDATES, "status.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"state": "none", "message": "", "at": 0}
+
+
 _clock = {"at": -999.0, "ok": None}
 
 
@@ -89,6 +100,7 @@ def clock_synced():
 
 def make_server(host, port, store, sounds, engine):
     sessions = Sessions(store)
+    request_file = os.path.join(os.path.dirname(os.path.abspath(sounds.folder)), "update-request")
 
     class Handler(BaseHTTPRequestHandler):
         server_version, sys_version = "BlueBirdBells", ""
@@ -192,6 +204,7 @@ def make_server(host, port, store, sounds, engine):
             problems = engine.problems()
             if clock_synced() is False:
                 problems.append("The clock is not synced to the internet, so bells may be off")
+            up = update_status()
             self.send(200, {
                 "now": now.isoformat(), "school": cfg["school"], "muted": store.muted(iso),
                 "day": {"id": day["id"], "name": day["name"], "reason": day["reason"],
@@ -201,6 +214,8 @@ def make_server(host, port, store, sounds, engine):
                               for k, t in cfg["day_types"].items()],
                 "configured": any(cfg["week"].values()) or bool(cfg["calendar"]),
                 "needs_pin": not store.get("pin"), "playing": engine.current, "problems": problems,
+                "version": VERSION, "ticking": engine.ticking(),
+                "update_failed": up["message"] if up["state"] == "failed" and up.get("install") else None,
                 "volume": engine.player.volume, "sound_check": engine.player.device == "default",
                 "authed": self.authed(), "desk": self.authed() or self.at_desk()})
 
@@ -285,6 +300,29 @@ def make_server(host, port, store, sounds, engine):
             self.note("Volume set to %d%%" % volume)
             self.send(200, {"ok": True})
 
+        def get_update(self):
+            self.need_pin()
+            s = update_status()
+            busy = os.path.exists(request_file) or (
+                s["state"] in ("checking", "installing") and time.time() - s["at"] < 45 * 60)
+            self.send(200, dict(s, busy=busy, current=VERSION, supported=os.path.exists(UPDATER)))
+
+        def start_update(self):
+            self.need_pin()
+            action = self.json_body().get("action")
+            if action not in ("check", "install"):
+                raise ValueError("action must be check or install")
+            if not os.path.exists(UPDATER):
+                raise ValueError("Updates are not set up on this computer")
+            if action == "install" and update_status()["state"] != "ready":
+                raise ValueError("Check for updates first")
+            with open(request_file + ".tmp", "w") as f:
+                f.write(action)
+            os.replace(request_file + ".tmp", request_file)
+            if action == "install":
+                self.note("Update to %s started" % update_status().get("version", ""))
+            self.send(200, {"ok": True})
+
         def logout(self):
             with sessions.lock:
                 sessions.live.pop(self.token(), None)
@@ -350,6 +388,7 @@ def make_server(host, port, store, sounds, engine):
         ("GET", "/api/config"): H.get_config, ("PUT", "/api/config"): H.put_config,
         ("GET", "/api/sound"): H.get_sound, ("POST", "/api/sound"): H.add_sound,
         ("DELETE", "/api/sound"): H.delete_sound, ("POST", "/api/sound/test"): H.test_sound,
+        ("GET", "/api/update"): H.get_update, ("POST", "/api/update"): H.start_update,
         ("GET", "/api/log"): H.history,
     }
     server = ThreadingHTTPServer((host, port), Handler)

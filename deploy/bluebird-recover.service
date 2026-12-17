@@ -1,0 +1,11 @@
+[Unit]
+Description=Undo an interrupted BlueBird Bells update
+ConditionPathExists=/var/lib/bluebird-update/installing
+Before=bluebird-bells.service bluebird-kiosk.service bluebird-update.path
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /var/lib/bluebird-update/recover recover
+
+[Install]
+WantedBy=multi-user.target

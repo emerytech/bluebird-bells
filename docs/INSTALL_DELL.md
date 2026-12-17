@@ -57,12 +57,26 @@ Debian security updates install automatically when the PC is online. BlueBird Be
 Upload a WAV or MP3 under Settings, Sounds, then click **Use for all bells**. To have it there from the
 start, put the file in `bells/sounds/` before building the installer or the update. Those files stay out of git.
 
-## Update without reinstalling
+## Updates
 
-This keeps the schedules, PIN, sounds and history. Do it outside school hours with the PC online.
+**Settings, Updates** installs new versions. Schedules, PIN, sounds and history are kept.
 
-1. On a Mac or PC, run `deploy/make-update.sh`. Copy `dist/bluebird-bells-update.tar.gz` to a normal USB stick.
-2. Plug it into the Dell, press **Ctrl+Alt+F2**, log in as `admin`, and run `lsblk` to find the stick (often `sda1`).
+1. Copy the `bluebird-bells-VERSION.bbu` file to a normal USB stick and plug it into the bell PC.
+2. Open **Settings**, scroll to **Updates**, click **Check for updates**, then **Install**.
+
+It waits until no bell is due for two minutes, then the screen restarts. If the new version does not start,
+or the power goes out partway, the old version comes back by itself and the screen says so. Files not signed
+with the BlueBird Bells key are refused. No network is needed unless an update adds a system package.
+
+To update over the internet instead, set `BELLS_UPDATE_URL` in `/etc/bluebird-bells.env` to the https
+address of the newest `.bbu` file and restart `bluebird-bells`. Nothing installs without someone clicking Install.
+
+### One time only: PCs on version 0.1.0
+
+Those have no Updates section. Do this outside school hours with the PC online.
+
+1. Copy `dist/bluebird-bells-update.tar.gz` to a normal USB stick and plug it into the PC.
+2. Press **Ctrl+Alt+F2**, log in as `admin`, and run `lsblk` to find the stick (often `sda1`).
 3. Run these, with the name you found:
 
        sudo mount /dev/sda1 /mnt
@@ -71,6 +85,12 @@ This keeps the schedules, PIN, sounds and history. Do it outside school hours wi
        sudo sh ~/bells-update/deploy/install.sh
 
 4. Press **Ctrl+Alt+F1** to return to the bell screen.
+
+### Make an update
+
+Raise `VERSION` in `bells/__init__.py`, rewrite `deploy/NOTES.txt`, run the tests, then `deploy/make-update.sh`.
+It signs with `~/.config/bluebird-bells/update-signing.pem`. Keep a backup of that key somewhere safe and
+private: without it, installed PCs cannot accept new updates, and anyone who has it can make one.
 
 ## Build the image
 

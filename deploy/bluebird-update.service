@@ -1,0 +1,8 @@
+[Unit]
+Description=BlueBird Bells updater
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/bluebird-update request
+TimeoutStartSec=45min

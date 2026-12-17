@@ -1,0 +1,353 @@
+#!/usr/bin/python3
+"""Updates BlueBird Bells from a signed package. Runs as root.
+
+  bluebird-update check     look on USB sticks, then online
+  bluebird-update install   install the update that check found
+  bluebird-update request   do what the Settings page asked for (systemd uses this)
+  bluebird-update recover   undo an update the power interrupted (systemd uses this)
+
+Only packages signed with the BlueBird Bells key are accepted. The old version is
+kept until the new one is proven to run, and comes back by itself if it does not.
+"""
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import traceback
+import urllib.request
+from datetime import datetime
+
+STATE = "/var/lib/bluebird-update"
+REQUEST = "/var/lib/bluebird-bells/update-request"
+ENV = "/etc/bluebird-bells.env"
+KEY = "/usr/local/share/bluebird-bells/update-key.pem"
+APP = "/opt/bluebird-bells/bells"
+SAVED = [APP, KEY, "/usr/local/bin/bluebird-bells", "/usr/local/sbin/bluebird-update",
+         "/etc/systemd/system/bluebird-bells.service", "/etc/systemd/system/bluebird-kiosk.service",
+         "/etc/systemd/system/bluebird-update.service", "/etc/systemd/system/bluebird-update.path",
+         "/etc/systemd/system/bluebird-recover.service", "/etc/pam.d/bluebird-kiosk",
+         "/etc/chromium/policies/managed/bluebird-bells.json"]
+LIMIT = 50 << 20
+QUIET = 120          # seconds without a bell needed before restarting the service
+WAIT = 20 * 60
+running = {"install": False}      # a failed install is shown on the main screen, a failed check is not
+
+
+class Problem(Exception):
+    """Shown to staff as written."""
+
+
+def path(name):
+    return os.path.join(STATE, name)
+
+
+def say(state, message, **more):
+    os.makedirs(STATE, mode=0o755, exist_ok=True)
+    with open(path("status.tmp"), "w") as f:
+        json.dump(dict(more, state=state, message=message, at=int(time.time())), f)
+    os.chmod(path("status.tmp"), 0o644)
+    os.replace(path("status.tmp"), path("status.json"))
+    print(message, flush=True)
+
+
+def number(text):
+    m = re.search(r'^VERSION = "(\d+)\.(\d+)\.(\d+)"$', text, re.M)
+    if not m:
+        raise Problem("The update has no version number")
+    return tuple(int(x) for x in m.groups())
+
+
+def dotted(v):
+    return ".".join(map(str, v))
+
+
+def current():
+    try:
+        with open(os.path.join(APP, "__init__.py")) as f:
+            return number(f.read())
+    except (OSError, Problem):
+        return (0, 0, 0)
+
+
+def env(name, default=""):
+    try:
+        with open(ENV) as f:
+            found = re.findall(r"^%s=(.*)$" % name, f.read(), re.M)
+        return found[-1].strip() if found else default
+    except OSError:
+        return default
+
+
+def unpack(blob):
+    """Check the signature. Returns (version, notes, payload bytes)."""
+    try:
+        with tarfile.open(fileobj=io.BytesIO(blob), mode="r:") as t:
+            payload, sig = (t.extractfile(n).read(LIMIT) for n in ("payload.tar.gz", "payload.sig"))
+    except (tarfile.TarError, KeyError, AttributeError, EOFError):
+        raise Problem("The update file is damaged. Download or copy it again.")
+    with tempfile.TemporaryDirectory() as d:
+        a, b = os.path.join(d, "payload"), os.path.join(d, "sig")
+        for name, data in ((a, payload), (b, sig)):
+            with open(name, "wb") as f:
+                f.write(data)
+        ok = subprocess.run(["openssl", "pkeyutl", "-verify", "-pubin", "-inkey", KEY, "-rawin",
+                             "-in", a, "-sigfile", b], capture_output=True).returncode == 0
+    if not ok:
+        raise Problem("The update is not signed by BlueBird Bells, so it was refused")
+    with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as t:
+        version = number(t.extractfile("bells/__init__.py").read().decode())
+        notes = t.extractfile("deploy/NOTES.txt").read().decode()[:1000].strip()
+    return version, notes, payload
+
+
+def from_usb():
+    """Update files on plugged-in USB sticks, mounted read-only and only while reading."""
+    out = []
+    ls = subprocess.run(["lsblk", "-Jpo", "PATH,TYPE,HOTPLUG,FSTYPE"], capture_output=True, text=True).stdout
+    found = []
+
+    def walk(nodes):
+        for n in nodes:
+            if n.get("hotplug") in (True, "1") and n.get("fstype") in ("vfat", "exfat", "ext4", "ntfs", "hfsplus"):
+                found.append((n["path"], "ntfs3" if n["fstype"] == "ntfs" else n["fstype"]))
+            walk(n.get("children", []))
+    walk(json.loads(ls or '{"blockdevices":[]}')["blockdevices"])
+    for dev, kind in found:
+        with tempfile.TemporaryDirectory() as d:
+            if subprocess.run(["mount", "-t", kind, "-o", "ro,nosuid,nodev,noexec", dev, d],
+                              capture_output=True).returncode:
+                continue
+            try:
+                for name in sorted(os.listdir(d)):
+                    full = os.path.join(d, name)
+                    if name.lower().endswith(".bbu") and not name.startswith(".") \
+                            and os.path.isfile(full) and not os.path.islink(full) \
+                            and os.path.getsize(full) <= LIMIT:
+                        with open(full, "rb") as f:
+                            out.append(("the USB stick", f.read()))
+            finally:
+                subprocess.run(["umount", d], capture_output=True)
+    return out
+
+
+def from_web():
+    url = env("BELLS_UPDATE_URL")
+    if not url:
+        return []
+    if not url.startswith("https://"):
+        raise Problem("The online update address must start with https://")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "BlueBirdBells"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            blob = r.read(LIMIT + 1)
+    except (OSError, ValueError) as e:
+        raise Problem("Could not reach the update website (%s)" % (getattr(e, "reason", None) or e))
+    if len(blob) > LIMIT:
+        raise Problem("The online update is too large")
+    return [("the internet", blob)]
+
+
+def check():
+    say("checking", "Looking for updates")
+    best, errors, seen = None, [], 0
+    for source in (from_usb, from_web):
+        try:
+            blobs = source()
+        except Problem as e:
+            errors.append(str(e))
+            continue
+        for where, blob in blobs:
+            seen += 1
+            try:
+                version, notes, _ = unpack(blob)
+            except Problem as e:
+                errors.append(str(e))
+                continue
+            if version > current() and (not best or version > best[0]):
+                best = (version, notes, where, blob)
+    if best:
+        with open(path("ready.bbu"), "wb") as f:
+            f.write(best[3])
+        return say("ready", "Version %s is ready to install, from %s" % (dotted(best[0]), best[2]),
+                   version=dotted(best[0]), notes=best[1])
+    if errors:
+        raise Problem(errors[0])
+    if not seen:
+        raise Problem("No update was found. Plug in a USB stick with the update file on it."
+                      if not env("BELLS_UPDATE_URL") else "No update was found")
+    say("current", "BlueBird Bells is up to date")
+
+
+def ask_service():
+    host = env("BELLS_HOST", "127.0.0.1")
+    url = "http://%s:%s/api/status" % ("127.0.0.1" if host == "0.0.0.0" else host, env("BELLS_PORT", "8420"))
+    with urllib.request.urlopen(url, timeout=5) as r:
+        return json.load(r)
+
+
+def quiet(s):
+    """No bell playing and none due soon, including just after midnight."""
+    now = datetime.fromisoformat(s["now"])
+    if s["playing"] or (now.hour, now.minute) >= (23, 57):
+        return False
+    for b in s["day"]["bells"]:
+        away = (datetime.fromisoformat(now.date().isoformat() + "T" + b["time"]) - now).total_seconds()
+        if -30 <= away <= QUIET:
+            return False
+    return True
+
+
+def wait_quiet():
+    end, down = time.monotonic() + WAIT, 0
+    while True:
+        try:
+            if quiet(ask_service()):
+                return
+            down = 0
+        except (OSError, ValueError, KeyError):
+            down += 1
+            if down >= 3:
+                return                     # the service is down: nothing to interrupt
+        if time.monotonic() > end:
+            raise Problem("Bells are too close together right now. Try again later.")
+        time.sleep(5)
+
+
+def healthy(version):
+    """The new version must answer and keep its scheduler running."""
+    good, end = 0, time.monotonic() + 60
+    while time.monotonic() < end:
+        try:
+            s = ask_service()
+            good = good + 1 if s.get("version") == dotted(version) and s.get("ticking") else 0
+        except (OSError, ValueError):
+            good = 0
+        if good >= 5:
+            return True
+        time.sleep(1)
+    return False
+
+
+def sync():
+    subprocess.run(["sync"])
+
+
+def backup():
+    with tarfile.open(path("old.tar"), "w") as t:
+        for p in SAVED:
+            if os.path.exists(p):
+                t.add(p)
+    shutil.copy(os.path.abspath(__file__), path("recover"))
+    sync()                                 # on disk before anything is replaced
+    open(path("installing"), "w").close()
+    sync()
+
+
+def restore():
+    shutil.rmtree(APP, ignore_errors=True)
+    with tarfile.open(path("old.tar")) as t:
+        t.extractall("/", filter="fully_trusted")     # our own root-only backup
+    sync()
+    subprocess.run(["systemctl", "daemon-reload"])
+    shutil.rmtree(APP + ".new", ignore_errors=True)
+    os.remove(path("installing"))
+    sync()
+
+
+def install():
+    running["install"] = True
+    try:
+        with open(path("ready.bbu"), "rb") as f:
+            version, _, payload = unpack(f.read())
+    except OSError:
+        raise Problem("Check for updates first")
+    if version <= current():
+        raise Problem("That version is already installed")
+    name = dotted(version)
+    with tempfile.TemporaryDirectory(dir=STATE) as d, open(path("update.log"), "w") as log:
+        with tarfile.open(fileobj=io.BytesIO(payload), mode="r:gz") as t:
+            t.extractall(d, filter="data")
+        kiosk = [] if os.path.exists("/etc/systemd/system/bluebird-kiosk.service") else ["--no-kiosk"]
+
+        def run(*args):
+            return subprocess.run(["sh", os.path.join(d, "deploy/install.sh"), *kiosk, *args],
+                                  stdin=subprocess.DEVNULL, stdout=log, stderr=log).returncode == 0
+        say("installing", "Preparing version " + name, version=name)
+        if not run("--packages-only"):     # bells keep ringing during this
+            raise Problem("A needed system package could not be installed. Check the network cable. Nothing was changed.")
+        say("installing", "Waiting for a quiet moment between bells", version=name)
+        wait_quiet()
+        say("installing", "Installing version " + name, version=name)
+        backup()
+        try:
+            good = run() and healthy(version)
+        except Exception:                  # whatever went wrong, put the old version back
+            traceback.print_exc()
+            good = False
+        if good:
+            os.remove(path("installing"))
+            os.remove(path("ready.bbu"))
+            sync()
+            return say("done", "Updated to version " + name, version=name)
+    say("installing", "Version %s did not start. Going back to the old version." % name, version=name)
+    restore()
+    subprocess.run(["systemctl", "restart", "bluebird-bells"])
+    if os.path.exists("/etc/systemd/system/bluebird-kiosk.service"):
+        subprocess.run(["systemctl", "restart", "bluebird-kiosk"])
+    raise Problem("Version %s did not start, so the old version was put back. Bells are still running." % name)
+
+
+def recover():
+    if os.path.exists(path("installing")):
+        restore()
+        for name in os.listdir(STATE):
+            if name.startswith("tmp"):     # unpacked files from the interrupted update
+                shutil.rmtree(path(name), ignore_errors=True)
+        say("failed", "The power went out during an update, so the old version was put back", install=True)
+
+
+def request():
+    try:
+        fd = os.open(REQUEST, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        word = os.read(fd, 16).decode("ascii", "replace")
+        os.close(fd)
+    except OSError:
+        word = ""
+    act = {"check": check, "install": install}.get(word)
+    try:
+        if act:
+            say("checking" if word == "check" else "installing", "Starting")
+    finally:
+        if os.path.lexists(REQUEST):
+            os.unlink(REQUEST)
+    if act:
+        act()
+
+
+def main():
+    action = {"check": check, "install": install, "request": request, "recover": recover}.get(
+        sys.argv[1] if len(sys.argv) == 2 else "")
+    if not action:
+        sys.exit(__doc__)
+    if os.geteuid():
+        sys.exit("Run with sudo")
+    os.umask(0o022)
+    try:
+        action()
+    except Problem as e:
+        say("failed", str(e), install=running["install"])
+        sys.exit(1)
+    except Exception:
+        traceback.print_exc()
+        say("failed", "The update stopped unexpectedly. Details: journalctl -u bluebird-update", install=running["install"])
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

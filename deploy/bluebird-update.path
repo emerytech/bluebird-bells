@@ -1,0 +1,8 @@
+[Unit]
+Description=Watch for update requests from BlueBird Bells Settings
+
+[Path]
+PathExists=/var/lib/bluebird-bells/update-request
+
+[Install]
+WantedBy=multi-user.target

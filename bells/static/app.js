@@ -167,10 +167,11 @@ const act = fn => async () => { try { await fn(); await refresh(); } catch (e) {
 
 function render() {
   const bad = lost ? ['This screen lost contact with the bell service. Bells may not be ringing.'] : S ? S.problems : [];
-  const key = JSON.stringify([bad, S && S.configured, S && S.sound_check]);
+  const key = JSON.stringify([bad, S && S.update_failed, S && S.configured, S && S.sound_check]);
   if ($('alerts').dataset.key !== key) {
     $('alerts').dataset.key = key;
     $('alerts').replaceChildren(...bad.map(p => h('div', {}, p)),
+      ...(S && S.update_failed ? [h('div', {className: 'warn'}, S.update_failed)] : []),
       ...(S && S.sound_check ? [h('div', {className: 'warn'}, 'Nobody has confirmed that sound reaches the speakers. ',
         h('button', {onclick: () => startSoundCheck()}, 'Run sound check'))] : []),
       ...(S && !S.configured ? [h('div', {className: 'warn'}, 'No bells will ring yet. Open Settings and choose a schedule for each weekday.')] : []));
@@ -199,8 +200,8 @@ async function refresh() {
 // Settings
 const openSettings = () => S.authed ? act(loadSettings)() : S.needs_pin && S.desk ? firstPin(loadSettings) : pin(loadSettings);
 async function loadSettings() {
-  const r = await api('GET', '/api/config'), log = await api('GET', '/api/log'), audio = await api('GET', '/api/audio');
-  draft = {...r, audio, log: log.rows, dirty: false}; view = 'settings'; drawSettings();
+  const r = await api('GET', '/api/config'), log = await api('GET', '/api/log'), audio = await api('GET', '/api/audio'), update = await api('GET', '/api/update');
+  draft = {...r, audio, update, log: log.rows, dirty: false}; view = 'settings'; drawSettings();
   if (S.sound_check) setTimeout(act(soundCheck));   // after the PIN dialog has closed
 }
 function leave() {
@@ -217,6 +218,43 @@ async function save() {
     msg.textContent = e.message;
     if (e.code === 401) pin(save);
   }
+}
+let watching = false;
+async function watchUpdate() {
+  if (watching) return;
+  watching = true;
+  const was = S.version, box = t => { if ($('upmsg')) $('upmsg').textContent = t; };
+  try {
+    for (;;) {
+      await new Promise(r => setTimeout(r, 1500));
+      if (S.version !== was) return location.reload();       // the new version is running: load its page
+      if (!draft) { if (!lost && !(S && S.authed)) return; continue; }
+      try { draft.update = await api('GET', '/api/update'); }
+      catch (e) { if (e.code === 401) return location.reload(); box('Restarting the bell service…'); continue; }   // 401: it restarted
+      if (!draft.update.busy) return drawUpdates();
+      box(draft.update.message + '…');
+    }
+  } finally { watching = false; }
+}
+function drawUpdates() {
+  const u = draft && draft.update, el = $('updates');
+  if (!u || !el) return;
+  const go = action => async () => {
+    try { await api('POST', '/api/update', {action}); u.busy = true; u.message = 'Starting'; drawUpdates(); }
+    catch (e) { alert(e.message); }
+  };
+  el.replaceChildren(h('div', {className: 'stack'}, h('h2', {}, 'Updates'), h('p', {}, 'This is version ' + u.current + '.'),
+    !u.supported ? h('p', {className: 'soft'}, 'Updates are not set up on this computer.') : [
+      h('p', {id: 'upmsg', role: 'status', className: u.state === 'failed' ? 'failed' : 'soft'},
+        u.busy ? u.message + '…' : u.message || 'Plug in a USB stick with the update file on it, then check.'),
+      u.state === 'ready' && !u.busy && u.notes && h('p', {}, u.notes),
+      h('div', {className: 'row'},
+        h('button', {disabled: u.busy, onclick: go('check')}, 'Check for updates'),
+        u.state === 'ready' && h('button', {className: 'primary', disabled: u.busy, onclick: () => {
+          if (draft.dirty) return alert('Save your schedule changes first.');
+          if (confirm('Install version ' + u.version + '? It waits for a gap between bells, then the screen restarts. If the new version does not work, the old one comes back by itself.')) go('install')();
+        }}, 'Install ' + u.version))]));
+  if (u.busy) watchUpdate();
 }
 function drawSettings() {
   const c = draft.config, types = Object.entries(c.day_types);
@@ -294,9 +332,11 @@ function drawSettings() {
         if (draft.dirty) throw new Error('Save your schedule changes first');
         await api('POST', '/api/pin', {pin: p1.value}); alert('PIN changed. Sign in again to keep editing.'); leave();
       })}, 'Change PIN'))),
+    h('section', {className: 'card stack', id: 'updates'}),
     h('section', {className: 'card stack'}, h('h2', {}, 'History'), h('div', {className: 'scroll'}, h('table', {},
       draft.log.map(r => h('tr', {}, h('td', {}, r.day), h('td', {}, clock(r.at)), h('td', {}, r.label),
         h('td', {className: r.status}, r.status + (r.detail ? ': ' + r.detail : '')))))))));
+  drawUpdates();
 }
 addEventListener('beforeunload', e => { if (draft && draft.dirty) e.preventDefault(); });
 refresh(); setInterval(refresh, 2000); setInterval(render, 250);
