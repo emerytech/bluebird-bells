@@ -201,6 +201,7 @@ def make_server(host, port, store, sounds, engine):
                               for k, t in cfg["day_types"].items()],
                 "configured": any(cfg["week"].values()) or bool(cfg["calendar"]),
                 "needs_pin": not store.get("pin"), "playing": engine.current, "problems": problems,
+                "volume": engine.player.volume, "sound_check": engine.player.device == "default",
                 "authed": self.authed(), "desk": self.authed() or self.at_desk()})
 
         def healthz(self):
@@ -273,6 +274,17 @@ def make_server(host, port, store, sounds, engine):
             self.note("Sound output changed")
             self.send(200, {"ok": True})
 
+        def set_volume(self):
+            """Front-desk volume. It cannot go silent: that is what Mute today is for."""
+            self.need_desk()
+            volume = self.json_body().get("volume")
+            if type(volume) is not int or not 10 <= volume <= 100:
+                raise ValueError("Volume must be 10 to 100")
+            store.set("volume", str(volume))
+            engine.player.use(volume=volume)
+            self.note("Volume set to %d%%" % volume)
+            self.send(200, {"ok": True})
+
         def logout(self):
             with sessions.lock:
                 sessions.live.pop(self.token(), None)
@@ -317,7 +329,10 @@ def make_server(host, port, store, sounds, engine):
 
         def test_sound(self):
             self.need_pin()
-            engine.ring_now(self.query.get("name", ""), "Sound test")
+            device = self.query.get("device")
+            if device and device not in [d["id"] for d in devices()]:
+                raise ValueError("That sound card is not connected")
+            engine.ring_now(self.query.get("name", ""), "Sound test", device)
             self.send(200, {"ok": True})
 
         def history(self):
@@ -329,7 +344,7 @@ def make_server(host, port, store, sounds, engine):
         ("GET", "/api/status"): H.status, ("GET", "/healthz"): H.healthz,
         ("POST", "/api/ring"): H.ring, ("POST", "/api/stop"): H.stop,
         ("POST", "/api/today"): H.today, ("POST", "/api/mute"): H.mute,
-        ("POST", "/api/login"): H.login, ("POST", "/api/logout"): H.logout, ("POST", "/api/pin"): H.pin,
+        ("POST", "/api/volume"): H.set_volume, ("POST", "/api/login"): H.login, ("POST", "/api/logout"): H.logout, ("POST", "/api/pin"): H.pin,
         ("POST", "/api/first-pin"): H.first_pin,
         ("GET", "/api/audio"): H.get_audio, ("POST", "/api/audio"): H.set_audio,
         ("GET", "/api/config"): H.get_config, ("PUT", "/api/config"): H.put_config,

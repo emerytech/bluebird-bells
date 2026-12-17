@@ -2,6 +2,7 @@
 const $ = id => document.getElementById(id);
 const DAYS = {mon:'Monday',tue:'Tuesday',wed:'Wednesday',thu:'Thursday',fri:'Friday',sat:'Saturday',sun:'Sunday'};
 const onBellPC = location.hostname === 'localhost';   // its browser has no sound of its own
+let volWant = null, volTimer = 0;   // a volume the person picked that is not saved yet
 let S = null, offset = 0, lost = false, view = 'home', draft = null, drawn = '', misses = 0;
 
 // All text goes in as text nodes, so names typed by staff can never become markup.
@@ -67,6 +68,61 @@ function firstPin(then) {
   a.focus();
 }
 
+async function soundCheck() {
+  const au = await api('GET', '/api/audio'), names = (await api('GET', '/api/config')).sounds;
+  if (!au.devices.length) return dialog('Sound check', [h('p', {className: 'failed'}, 'No sound card was found. Plug one in, then try again.')], [['Try again', async () => { setTimeout(act(soundCheck)); }]]);
+  const sound = names.includes('chime') ? 'chime' : names[0], say = h('p', {className: 'soft', role: 'status'}, 'Press Play test sound and listen.');
+  const card = h('select', {onchange: () => { $('heard').disabled = true; }}, au.devices.map(d => h('option', {value: d.id}, d.name)));
+  if (au.devices.some(d => d.id === au.device)) card.value = au.device;
+  const level = h('input', {type: 'range', min: 10, max: 100, step: 5, value: au.volume || 40, oninput: () => { pct.textContent = level.value + '%'; }});
+  const pct = h('span', {}, level.value + '%');
+  const buttons = [];
+  const play = async () => {
+    buttons.forEach(b => { b.disabled = true; }); card.disabled = true; $('heard').disabled = true; say.textContent = 'Playing…';
+    try {
+      await api('POST', '/api/volume', {volume: +level.value});
+      await api('POST', '/api/sound/test?name=' + encodeURIComponent(sound) + '&device=' + encodeURIComponent(card.value));
+      do { await new Promise(r => setTimeout(r, 400)); } while ((await api('GET', '/api/status')).playing);
+      const last = (await api('GET', '/api/log')).rows.find(r => r.label === 'Sound test');
+      if (last && last.status === 'failed') say.textContent = 'This sound card did not play: ' + last.detail;
+      else { say.textContent = 'Did you hear it? If not, check the cable and volume, or try the next sound card.'; if ($('heard')) $('heard').disabled = false; }
+    } catch (e) { say.textContent = e.message; }
+    buttons.forEach(b => { b.disabled = false; }); card.disabled = false;
+  };
+  buttons.push(h('button', {type: 'button', onclick: play}, 'Play test sound'));
+  if (au.devices.length > 1) buttons.push(h('button', {type: 'button', onclick: () => { card.selectedIndex = (card.selectedIndex + 1) % au.devices.length; play(); }}, 'Try the next one'));
+  dialog('Sound check', [h('p', {}, 'Find the sound card that reaches your speakers. If the PA is connected, the test plays over the whole school.'),
+    h('label', {}, 'Sound card', card), h('label', {}, 'Volume', h('div', {className: 'row'}, h('div', {className: 'grow'}, level), pct)),
+    h('div', {className: 'row'}, buttons), say], [['I heard it, use this one', async () => {
+    await api('POST', '/api/audio', {device: card.value, volume: +level.value});
+    if (draft) { draft.audio.device = card.value; draft.audio.volume = +level.value; drawSettings(); }
+  }]]);
+  const ok = $('dialog').querySelector('.primary'); ok.id = 'heard'; ok.disabled = true;
+}
+const startSoundCheck = () => S.authed ? act(soundCheck)() : S.needs_pin && S.desk ? firstPin(loadSettings) : pin(() => setTimeout(act(soundCheck)));
+
+function setVolume(v) {
+  volWant = v = Math.max(10, Math.min(100, v)); showVolume(); clearTimeout(volTimer);
+  volTimer = setTimeout(async () => {
+    try { await api('POST', '/api/volume', {volume: v}); await refresh(); }
+    catch (e) { if (e.code === 401) pin(() => setVolume(v)); else alert(e.message); }
+    if (volWant === v) { volWant = null; showVolume(); }
+  }, 400);
+}
+function showVolume() {
+  const v = volWant ?? S.volume;
+  if (!$('vol')) return;
+  $('vol').value = v ?? 50; $('voltext').textContent = v === null ? 'Not set' : v + '%';
+  $('quieter').disabled = v !== null && v <= 10; $('louder').disabled = v === 100;
+}
+const volumeBar = () => {
+  const step = n => () => setVolume((volWant ?? S.volume ?? 50) + n);
+  return h('div', {className: 'volume'}, h('span', {}, 'Volume'),
+    h('button', {id: 'quieter', 'aria-label': 'Quieter', onclick: step(-5)}, '−'),
+    h('input', {id: 'vol', type: 'range', min: 10, max: 100, step: 5, 'aria-label': 'Bell volume', oninput: e => setVolume(+e.target.value)}),
+    h('button', {id: 'louder', 'aria-label': 'Louder', onclick: step(5)}, '+'), h('strong', {id: 'voltext'}));
+};
+
 const ringNow = () => dialog('Ring the bell now?', [h('p', {}, 'This plays over the whole PA right away.')],
   [['Ring now', () => api('POST', '/api/ring')]]);
 const mute = () => dialog(S.muted ? 'Turn bells back on?' : 'Mute bells for today?',
@@ -94,6 +150,7 @@ function home() {
         : S.muted ? [h('span', {}, 'Bells are'), h('strong', {}, 'Muted for today')]
         : next ? [h('span', {}, 'Next bell'), h('strong', {}, clock(next.time) + '  ' + next.label), h('span', {className: 'count', id: 'count', 'data-at': next.time})]
         : [h('span', {}, 'Next bell'), h('strong', {}, 'No more bells today')]),
+      volumeBar(),
       h('div', {className: 'actions'},
         S.playing ? h('button', {className: 'danger', onclick: desk(act(() => api('POST', '/api/stop')))}, 'Stop sound')
           : h('button', {className: 'primary', onclick: desk(ringNow)}, 'Ring now'),
@@ -110,16 +167,19 @@ const act = fn => async () => { try { await fn(); await refresh(); } catch (e) {
 
 function render() {
   const bad = lost ? ['This screen lost contact with the bell service. Bells may not be ringing.'] : S ? S.problems : [];
-  const key = JSON.stringify(bad) + (S && S.configured);
+  const key = JSON.stringify([bad, S && S.configured, S && S.sound_check]);
   if ($('alerts').dataset.key !== key) {
     $('alerts').dataset.key = key;
     $('alerts').replaceChildren(...bad.map(p => h('div', {}, p)),
+      ...(S && S.sound_check ? [h('div', {className: 'warn'}, 'Nobody has confirmed that sound reaches the speakers. ',
+        h('button', {onclick: () => startSoundCheck()}, 'Run sound check'))] : []),
       ...(S && !S.configured ? [h('div', {className: 'warn'}, 'No bells will ring yet. Open Settings and choose a schedule for each weekday.')] : []));
   }
   if (view !== 'home' || !S) return;
   const next = S.day.bells.find(b => b.time > hms(now()) && !b.status);
   const sig = JSON.stringify([S.day, S.muted, S.playing, S.school, S.desk, next, now().toDateString()]);
   if (sig !== drawn) { drawn = sig; $('app').replaceChildren(home()); }
+  if (volWant === null) showVolume();
   $('clock').textContent = now().toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', second: '2-digit'});
   const c = $('count');
   if (c) {
@@ -141,6 +201,7 @@ const openSettings = () => S.authed ? act(loadSettings)() : S.needs_pin && S.des
 async function loadSettings() {
   const r = await api('GET', '/api/config'), log = await api('GET', '/api/log'), audio = await api('GET', '/api/audio');
   draft = {...r, audio, log: log.rows, dirty: false}; view = 'settings'; drawSettings();
+  if (S.sound_check) setTimeout(act(soundCheck));   // after the PIN dialog has closed
 }
 function leave() {
   if (draft.dirty && !confirm('Leave without saving your changes?')) return;
@@ -211,6 +272,7 @@ function drawSettings() {
       h('div', {}, h('button', {onclick: redo(() => { const d = S.now.slice(0, 10); c.calendar.push({start: d, end: d, note: 'No school', day_type: null}); })}, 'Add dates'))),
     h('section', {className: 'card stack'}, h('h2', {}, 'Sound output'),
       h('p', {className: 'soft'}, 'Changes here apply right away. Start low, then use Test on PA below.'),
+      h('div', {}, h('button', {onclick: act(soundCheck)}, 'Run sound check')),
       au.devices.length ? h('label', {}, 'Sound card', card) : h('p', {className: 'failed'}, 'No sound card found. Plug one in, then reopen Settings.'),
       h('label', {}, 'Volume', h('div', {className: 'row'}, h('div', {className: 'grow'}, vol), volText))),
     h('section', {className: 'card stack'}, h('h2', {}, 'Sounds'),
@@ -218,6 +280,7 @@ function drawSettings() {
       draft.sounds.map(s => h('div', {className: 'row'}, h('span', {className: 'grow'}, s),
         !onBellPC && h('button', {onclick: () => new Audio('/api/sound?name=' + encodeURIComponent(s)).play().catch(e => alert(e.message))}, 'Listen here'),
         h('button', {onclick: () => confirm('Play ' + s + ' over the PA now?') && tryIt(() => api('POST', '/api/sound/test?name=' + encodeURIComponent(s)))()}, 'Test on PA'),
+        h('button', {onclick: () => { if (confirm('Use ' + s + ' for every bell in every schedule?')) redo(() => { types.forEach(([, t]) => t.bells.forEach(b => { b.sound = s; })); c.ring_sound = s; })(); }}, 'Use for all bells'),
         h('button', {className: 'danger', onclick: () => confirm('Delete ' + s + '?') && tryIt(async () => { await api('DELETE', '/api/sound?name=' + encodeURIComponent(s)); await reloadSounds(); })()}, 'Delete'))),
       h('div', {className: 'row'}, name, file, h('button', {onclick: tryIt(async () => {
         if (!file.files[0]) throw new Error('Choose a sound file first');

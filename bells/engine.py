@@ -64,27 +64,27 @@ class Engine:
                     self.player.stop()  # a scheduled bell outranks a manual one
                 self._enqueue(row, "scheduled", b["label"], b["sound"])
 
-    def _enqueue(self, row, kind, label, sound):
+    def _enqueue(self, row, kind, label, sound, device=None):
         self.current = self.current or {"kind": kind, "label": label}
-        self.jobs.put((row, kind, label, sound))
+        self.jobs.put((row, kind, label, sound, device))
 
-    def ring_now(self, sound, label="Ring now"):
+    def ring_now(self, sound, label="Ring now", device=None):
         self.sounds.path(sound)
         with self.lock:
             if self.current:
                 raise Busy("A bell is already ringing")
             now = self.clock()
             row = self.store.log(now.date().isoformat(), now.strftime("%H:%M:%S"), "manual", label, sound, "ringing")
-            self._enqueue(row, "manual", label, sound)
+            self._enqueue(row, "manual", label, sound, device)
 
     def work_one(self, timeout=None):
-        row, kind, label, sound = self.jobs.get(timeout=timeout)
+        row, kind, label, sound, device = self.jobs.get(timeout=timeout)
         with self.lock:
             self.current = {"kind": kind, "label": label}
         status, detail = "failed", ""
         try:
             for attempt in range(2):
-                status, detail = self.player.play(self.sounds.path(sound))
+                status, detail = self.player.play(self.sounds.path(sound), device)
                 if status != "failed":
                     break
                 if attempt == 0:
@@ -126,6 +126,8 @@ class Engine:
         audio = self.player.problem() or self.player.device_problem()
         if audio:
             out.append(audio)
+        if self.player.volume == 0:
+            out.append("The volume is at 0, so bells cannot be heard")
         last = self.store.rows("SELECT * FROM rings WHERE kind IN ('scheduled','manual') "
                                "AND status NOT IN ('ringing','muted') ORDER BY day DESC, at DESC, id DESC LIMIT 1")
         if last and last[0]["status"] in ("failed", "missed"):

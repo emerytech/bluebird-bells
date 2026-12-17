@@ -24,3 +24,9 @@ Tested end to end there. Debian 12's display package crashes (KI-004).
 ## 2026-12-15 — USB installer copies a finished system
 The stick carries the whole system instead of driving Debian's installer. It installs offline, every PC
 gets the same tested build, and old sticks keep working. Nothing is erased until ERASE is typed.
+
+## 2026-12-17 — Front-desk volume stops at 10%
+Staff can change volume without a PIN, but silence must be deliberate and visible, which is Mute today.
+
+## 2026-12-17 — School sounds are bundled from a folder outside git
+Recorded bell sounds, such as Bell Commander's, belong to their makers. The school adds its own copy at build time.

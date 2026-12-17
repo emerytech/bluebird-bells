@@ -3,6 +3,8 @@
 **KI-001 — Not yet run on real hardware** · Impact: high · Found: 2026-12-15 · Status: open
 Installer, kiosk, USB audio, crash, reboot and power-cut recovery pass in a Debian 13 arm64 virtual
 machine. The actual mini PC (x86), its graphics and the Valcom feed still need a supervised test.
+2026-12-17: installed on the owner's Dell and rings after choosing the sound card by hand. Still open for
+the Valcom feed, a Secure Boot check and a trial run beside the old bells.
 
 **KI-002 — Remote access is plain HTTP** · Impact: medium · Found: 2026-12-15 · Status: open
 The PIN crosses the network unencrypted. Off by default; use a trusted VLAN or VPN.

@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 from datetime import date, datetime, timedelta
+from unittest import mock
 
 from bells.audio import Player, Sounds, cards
 from bells.engine import Busy, Engine
@@ -30,7 +31,7 @@ class FakePlayer:
 
     device_problem = problem
 
-    def play(self, path):
+    def play(self, path, device=None):
         self.played.append(os.path.basename(path))
         return self.result
 
@@ -205,6 +206,28 @@ class AudioTests(unittest.TestCase):
             self.assertEqual(Player("false").play(s.path("tone"))[0], "failed")
             self.assertEqual(Player("no-such-player").play(s.path("tone"))[0], "failed")
 
+    def test_trying_a_card_does_not_switch_to_it(self):
+        p = Player("true")
+        p.device, seen = "plughw:CARD=A", []
+        with mock.patch("bells.audio.subprocess.Popen", side_effect=lambda c, **k: seen.append(c) or (_ for _ in ()).throw(OSError("x"))):
+            p.play("a.wav", "plughw:CARD=B")
+            p.play("a.wav")
+        self.assertEqual(seen, [["aplay", "-q", "-D", "plughw:CARD=B", "a.wav"], ["true", "a.wav"]])
+        self.assertEqual(p.device, "plughw:CARD=A")
+
+    def test_bundled_sounds_added_once(self):
+        with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as src:
+            Sounds(d)._generate("x", [(440, 0.0)], 0.5, 0.0)
+            os.rename(os.path.join(d, "x.wav"), os.path.join(src, "Old Bell.wav"))
+            with open(os.path.join(src, "broken.wav"), "wb") as f:
+                f.write(b"junk")
+            with mock.patch("bells.audio.BUNDLED", src), mock.patch("sys.stderr"):
+                s = Sounds(d)
+                self.assertIn("old-bell", s.names())
+                self.assertNotIn("broken", s.names())
+                s.delete("old-bell")
+                self.assertNotIn("old-bell", Sounds(d).names())
+
     def test_card_detection(self):
         with tempfile.NamedTemporaryFile("w", suffix="cards") as f:
             f.write(" 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n                      HDA Intel PCH at 0x1\n"
@@ -254,7 +277,8 @@ class WebTests(Base):
         return r.status, json.loads(data) if data[:1] == b"{" else data
 
     DESK = [("POST", "/api/ring", {}), ("POST", "/api/stop", {}),
-            ("POST", "/api/today", {"day_type": "early-out"}), ("POST", "/api/mute", {"muted": True})]
+            ("POST", "/api/today", {"day_type": "early-out"}), ("POST", "/api/mute", {"muted": True}),
+            ("POST", "/api/volume", {"volume": 45})]
     PIN = [("GET", "/api/config", None), ("PUT", "/api/config", {}), ("POST", "/api/pin", {"pin": "111111"}),
            ("GET", "/api/sound?name=chime", None), ("POST", "/api/sound?name=x", {}),
            ("DELETE", "/api/sound?name=tone", None), ("POST", "/api/sound/test?name=tone", {}), ("GET", "/api/log", None),
@@ -293,6 +317,23 @@ class WebTests(Base):
         self.assertEqual(self.call("POST", "/api/audio", {"device": "file:/etc/x"})[0], 400)
         self.assertEqual(self.call("POST", "/api/audio", {"volume": 35})[0], 200)
         self.assertEqual((self.player.volume, self.store.get("volume")), (35, "35"))
+
+    def test_desk_volume_cannot_silence_bells(self):
+        for bad in (0, 9, 101, "50", None, True):
+            self.assertEqual(self.call("POST", "/api/volume", {"volume": bad})[0], 400, bad)
+        self.assertEqual(self.call("POST", "/api/volume", {"volume": 10})[0], 200)
+        self.assertEqual((self.player.volume, self.store.get("volume")), (10, "10"))
+        self.assertEqual(self.call("GET", "/api/status")[1]["volume"], 10)
+        self.player.volume = 0
+        self.assertTrue(any("volume" in p for p in self.engine.problems()))
+
+    def test_sound_check_needed_until_a_card_is_chosen(self):
+        self.player.device = "default"
+        self.assertTrue(self.call("GET", "/api/status")[1]["sound_check"])
+        self.player.device = "plughw:CARD=PCH,DEV=0"
+        self.assertFalse(self.call("GET", "/api/status")[1]["sound_check"])
+        self.call("POST", "/api/login", {"pin": "135790"})
+        self.assertEqual(self.call("POST", "/api/sound/test?name=tone&device=file:/etc/x")[0], 400)
 
     def test_lockout(self):
         for _ in range(5):

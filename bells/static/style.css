@@ -19,6 +19,9 @@ button{cursor:pointer;font-weight:600}button:hover{background:var(--pale)}button
 .next strong{display:block;font-size:2rem;line-height:1.2}.next .count{font-size:1.3rem;font-variant-numeric:tabular-nums}
 .actions{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin-top:auto}
 .actions button{min-height:104px;font-size:1.2rem;border-radius:16px}
+.volume{display:flex;align-items:center;gap:.75rem;font-weight:600}
+.volume input{flex:1;min-width:4rem}.volume button{min-width:56px;font-size:1.4rem;line-height:1}.volume strong{min-width:4.2rem;text-align:right;font-variant-numeric:tabular-nums}
+#alerts button{color:var(--ink);margin-left:.5rem}
 .home>.card{overflow:auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:1.25rem}
 .bells{list-style:none;margin:1rem 0 0;padding:0}

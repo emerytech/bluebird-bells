@@ -6,12 +6,15 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import wave
 
 MAX_SECONDS = 30
 RATE = 48000
+
+BUNDLED = os.path.join(os.path.dirname(__file__), "sounds")
 
 
 class Sounds:
@@ -22,6 +25,31 @@ class Sounds:
             self._generate("chime", [(659, 0.0), (523, 0.6), (587, 1.2), (392, 1.8)], 3.6, 1.6)
             self._generate("tone", [(880, 0.0)], 2.5, 0.0)
             self._generate("double-tone", [(784, 0.0), (988, 0.7)], 2.2, 1.2)
+        self._add_bundled(BUNDLED)
+
+    def _add_bundled(self, source):
+        """Add the school's own sounds once each, so a deleted one stays deleted."""
+        try:
+            files = sorted(f for f in os.listdir(source) if f.lower().endswith((".wav", ".mp3")))
+        except OSError:
+            return
+        seen_path = os.path.join(self.folder, ".bundled")
+        try:
+            with open(seen_path) as f:
+                seen = f.read().splitlines()
+        except OSError:
+            seen = []
+        for name in files:
+            if name in seen:
+                continue
+            try:
+                with open(os.path.join(source, name), "rb") as f:
+                    self.add(os.path.splitext(name)[0], f.read())
+            except (OSError, ValueError) as e:   # a bad sound file must not stop the bells
+                print("bells: bundled sound %s: %s" % (name, e), file=sys.stderr, flush=True)
+                continue
+            with open(seen_path, "a") as f:
+                f.write(name + "\n")
 
     def names(self):
         return sorted(f[:-4] for f in os.listdir(self.folder) if f.endswith(".wav") and not f.startswith("."))
@@ -104,7 +132,8 @@ def devices():
         if line.startswith("plughw:"):
             name = lines[i + 1].strip() if i + 1 < len(lines) and lines[i + 1].startswith(" ") else line
             found.append({"id": line.strip(), "name": name})
-    return found
+    # Monitor outputs last: a PA cable is never on one.
+    return sorted(found, key=lambda d: bool(re.search("HDMI|DisplayPort", d["name"], re.I)))
 
 
 def set_volume(device, percent):
@@ -146,6 +175,8 @@ class Player:
             self.device, self.command = device, ["aplay", "-q", "-D", device]
         if volume is not None:
             self.volume = volume
+            if self.proc and self.device:
+                set_volume(self.device, volume)    # heard right away while a bell plays
 
     def problem(self):
         if not self.command or not shutil.which(self.command[0]):
@@ -164,15 +195,19 @@ class Player:
             return "The sound card for bells is unplugged (%s)" % want.group(1)
         return None
 
-    def play(self, path):
+    def play(self, path, device=None):
+        """device tries another card for this sound only."""
         if self.problem():
             return "failed", self.problem()
+        command, device = self.command, device if self.device else None
+        if device:
+            command = ["aplay", "-q", "-D", device]
         if self.device and self.volume is not None:
-            set_volume(self.device, self.volume)   # every time, so a replugged card is right too
+            set_volume(device or self.device, self.volume)   # every time, so a replugged card is right too
         try:
             with self.lock:
                 self.stopped = False
-                self.proc = subprocess.Popen(self.command + [path], stdin=subprocess.DEVNULL,
+                self.proc = subprocess.Popen(command + [path], stdin=subprocess.DEVNULL,
                                              stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             try:
                 err = self.proc.communicate(timeout=MAX_SECONDS + 10)[1]

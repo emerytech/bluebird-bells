@@ -26,3 +26,14 @@ Kiosk now allows Ctrl+Alt+F2 so IT can log in.
 **Exactly-once verification:** scheduling unchanged. Bells do not run while booted from the USB stick.
 **Left off at:** ready to flash and try on the real Dell.
 **Follow-ups:** KI-001.
+
+## 2026-12-17 — Sound check and main-screen volume
+**What was done:** first real Dell install succeeded, but sound needed a card chosen by hand. Added a guided
+sound check after the first PIN, a warning until a card is chosen, main-screen volume, "Use for all bells",
+bundled school sounds, and an update package.
+**Files created/modified:** bells/audio.py, engine.py, web.py, static/, tests, deploy/make-update.sh, docs.
+**Migrations added:** none.
+**Exactly-once verification:** claims and timing unchanged. Trying a card affects that one test only. Volume
+cannot be set to silent from the front desk, and a volume of 0 now shows a warning.
+**Left off at:** arpeggio bundled, USB image rebuilt (not boot-tested), update tested over v0.1.0 in a container.
+**Known issues / follow-ups:** KI-001. The update package has not been run on the Dell yet.
