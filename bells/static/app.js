@@ -33,6 +33,127 @@ const clock = t => { const [H, M] = t.split(':').map(Number); return (H % 12 || 
 const now = () => new Date(Date.now() + offset);
 const hms = d => d.toTimeString().slice(0, 8);
 
+// Touch. Everything below works with a finger alone: no keyboard or mouse is needed.
+let touch = false;       // the last press was a finger or pen
+addEventListener('pointerdown', e => { touch = e.pointerType !== 'mouse'; }, true);
+addEventListener('contextmenu', e => { if (touch) e.preventDefault(); });   // long press is not a right click
+
+// A second layer above the main dialog, for questions and pickers. Resolves with the choice, or null.
+function sheet(title, body, buttons) {
+  const d = $('sheet');
+  return new Promise(res => {
+    const done = v => { d.close(); res(v); };
+    d.oncancel = () => res(null);
+    d.replaceChildren(h('div', {className: 'stack'}, h('h2', {}, title), typeof body === 'function' ? body(done) : body,
+      h('div', {className: 'row end'}, buttons.map(([text, value, cls]) =>
+        h('button', {type: 'button', className: cls || '', onclick: () => done(typeof value === 'function' ? value() : value)}, text)))));
+    d.showModal();
+  });
+}
+const ask = (text, yes) => sheet(text, null, [['Cancel', false], [yes || 'Yes', true, 'primary']]);
+const tell = text => sheet(String(text), null, [['OK', true, 'primary']]);
+const named = el => el.getAttribute('aria-label') || (el.closest('label') && el.closest('label').firstChild.textContent) || 'Choose';
+const changed = (el, type) => el.dispatchEvent(new Event(type, {bubbles: true}));
+// Keeps going while a finger holds the button down.
+function held(button, fn) {
+  let timer = 0;
+  const stop = () => { clearTimeout(timer); clearInterval(timer); };
+  button.addEventListener('pointerdown', e => { e.preventDefault(); stop(); fn(); timer = setTimeout(() => { timer = setInterval(fn, 90); }, 450); });
+  for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) button.addEventListener(ev, stop);
+  return button;
+}
+
+// Lists: big buttons instead of the browser's small drop-down.
+async function pickOption(sel) {
+  const v = await sheet(named(sel), done => h('div', {className: 'options'}, [...sel.options].map(o =>
+    h('button', {type: 'button', className: o.value === sel.value ? 'primary' : '', onclick: () => done(o.value)}, o.textContent))), [['Cancel', null]]);
+  if (v !== null && v !== sel.value) { sel.value = v; changed(sel, 'change'); }
+}
+// Times and dates: wheels with up and down arrows.
+async function pickParts(title, parts, read) {
+  const body = h('div', {className: 'wheels'}, parts.map(p => {
+    const out = h('strong', {}), show = () => { out.textContent = p.show ? p.show(p.v) : String(p.v).padStart(2, '0'); };
+    const move = n => () => { const size = p.max - p.min + 1; p.v = p.min + ((p.v - p.min + n) % size + size) % size; show(); };
+    show();
+    return h('div', {}, h('span', {className: 'soft'}, p.name), held(h('button', {type: 'button', 'aria-label': p.name + ' up'}, '▲'), move(1)),
+      out, held(h('button', {type: 'button', 'aria-label': p.name + ' down'}, '▼'), move(-1)));
+  }));
+  return sheet(title, body, [['Cancel', null], ['Set', () => read(...parts.map(p => p.v)), 'primary']]);
+}
+async function pickTime(el) {
+  const [H, M, sec] = (el.value || '08:00:00').split(':').map(Number);
+  const v = await pickParts(named(el), [{name: 'Hour', min: 1, max: 12, v: H % 12 || 12, show: String}, {name: 'Minute', min: 0, max: 59, v: M},
+    {name: 'Second', min: 0, max: 59, v: sec || 0}, {name: '', min: 0, max: 1, v: H < 12 ? 0 : 1, show: x => x ? 'PM' : 'AM'}],
+    (hr, m, s, pm) => [hr % 12 + pm * 12, m, s].map(n => String(n).padStart(2, '0')).join(':'));
+  if (v) { el.value = v; changed(el, 'input'); }
+}
+async function pickDate(el) {
+  const [y, m, d] = (el.value || S.now.slice(0, 10)).split('-').map(Number), year = +S.now.slice(0, 4);
+  const v = await pickParts(named(el), [{name: 'Month', min: 1, max: 12, v: m, show: x => new Date(2000, x - 1).toLocaleString(undefined, {month: 'short'})},
+    {name: 'Day', min: 1, max: 31, v: d, show: String}, {name: 'Year', min: Math.min(y, year - 1), max: Math.max(y, year + 5), v: y, show: String}],
+    (mo, day, yr) => yr + '-' + String(mo).padStart(2, '0') + '-' + String(Math.min(day, new Date(yr, mo, 0).getDate())).padStart(2, '0'));
+  if (v) { el.value = v; changed(el, 'input'); }
+}
+addEventListener('pointerdown', e => {
+  const el = e.target.closest ? e.target.closest('select, input[type=time], input[type=date]') : null;
+  if (!el || el.disabled || e.pointerType === 'mouse') return;
+  e.preventDefault(); document.activeElement && document.activeElement.blur();
+  (el.tagName === 'SELECT' ? pickOption : el.type === 'time' ? pickTime : pickDate)(el);
+}, true);
+// The browser's own small pop-ups must not open as well.
+for (const ev of ['mousedown', 'click']) addEventListener(ev, e => {
+  if (touch && e.target.closest && e.target.closest('select, input[type=time], input[type=date]')) e.preventDefault();
+}, true);
+
+// On-screen keyboard: a number pad for PINs, letters for names.
+const KEYS = {
+  abc: ['q w e r t y u i o p', 'a s d f g h j k l', 'shift z x c v b n m back', 'sym space . - done'],
+  sym: ['1 2 3 4 5 6 7 8 9 0', "- / : ( ) & @ ' \" #", '. , ? ! + = _ back', 'abc space done'],
+  num: ['1 2 3', '4 5 6', '7 8 9', 'back 0 done']};
+const kb = {el: h('div', {id: 'kb', hidden: true}), to: null, mode: 'abc', up: false};
+const typable = el => el && el.tagName === 'INPUT' && ['text', 'password', 'search'].includes(el.type) && !el.disabled && !el.readOnly;
+function kbPress(key) {
+  const el = kb.to;
+  if (!el) return;
+  if (key === 'shift') kb.up = !kb.up;
+  else if (key === 'sym' || key === 'abc') kb.mode = key;
+  else if (key === 'done') {
+    const rest = el.form ? [...el.form.querySelectorAll('input')].filter(typable) : [], next = rest[rest.indexOf(el) + 1];
+    if (next) return next.focus();
+    if (el.form) { kbHide(); return el.form.requestSubmit(); }
+    return el.blur();
+  } else {
+    const a = el.selectionStart, b = el.selectionEnd;
+    if (key === 'back') { if (a !== b || a > 0) el.setRangeText('', a === b ? a - 1 : a, b, 'end'); }
+    else { el.setRangeText(key === 'space' ? ' ' : kb.up ? key.toUpperCase() : key, a, b, 'end'); kb.up = false; }
+    changed(el, 'input');
+  }
+  kbDraw();
+}
+function kbDraw() {
+  const face = {back: '⌫', shift: '⇧', space: 'space', sym: '123', abc: 'ABC', done: kb.to && kb.to.form ? 'Enter' : 'Done'};
+  kb.el.className = kb.mode;
+  kb.el.replaceChildren(...KEYS[kb.mode].map(row => h('div', {}, row.split(' ').map(k => {
+    const b = h('button', {type: 'button', tabIndex: -1, className: (k.length > 1 ? 'wide ' + k : '') + (k === 'shift' && kb.up ? ' on' : ''),
+      'aria-label': k.length > 1 ? k : null}, face[k] || (kb.up ? k.toUpperCase() : k));
+    if (k === 'back') return held(b, () => kbPress(k));
+    b.addEventListener('pointerdown', e => { e.preventDefault(); kbPress(k); });    // preventDefault keeps the field focused
+    return b;
+  }))));
+}
+function kbShow(el) {
+  kb.to = el; kb.mode = el.inputMode === 'numeric' ? 'num' : 'abc'; kb.up = kb.mode === 'abc' && !el.value;
+  kbDraw(); kb.el.hidden = false;
+  (el.closest('dialog[open]') || document.body).append(kb.el);    // an open dialog blocks everything outside it
+  document.body.classList.add('kbopen'); document.body.style.setProperty('--kb', kb.el.offsetHeight + 'px');
+  setTimeout(() => el.scrollIntoView({block: 'center'}));
+}
+function kbHide() { kb.to = null; kb.el.hidden = true; document.body.classList.remove('kbopen'); document.body.append(kb.el); }
+addEventListener('focusin', e => { if (touch && typable(e.target)) kbShow(e.target); });
+$('dialog').addEventListener('close', kbHide);
+setInterval(() => { if (kb.to && !kb.to.isConnected) kbHide(); }, 250);   // the field was redrawn away
+addEventListener('focusout', () => setTimeout(() => { if (!typable(document.activeElement) || !document.activeElement.isConnected) kbHide(); }));
+
 function dialog(title, kids, buttons) {
   const d = $('dialog'), err = h('p', {className: 'failed', role: 'alert'});
   const run = fn => async ev => {
@@ -105,7 +226,7 @@ function setVolume(v) {
   volWant = v = Math.max(10, Math.min(100, v)); showVolume(); clearTimeout(volTimer);
   volTimer = setTimeout(async () => {
     try { await api('POST', '/api/volume', {volume: v}); await refresh(); }
-    catch (e) { if (e.code === 401) pin(() => setVolume(v)); else alert(e.message); }
+    catch (e) { if (e.code === 401) pin(() => setVolume(v)); else tell(e.message); }
     if (volWant === v) { volWant = null; showVolume(); }
   }, 400);
 }
@@ -163,7 +284,7 @@ function home() {
           h('span', {className: b.status || ''}, said[b.status] || ''))))
         : h('p', {style: 'margin-top:1rem'}, 'No bells are scheduled today.')));
 }
-const act = fn => async () => { try { await fn(); await refresh(); } catch (e) { alert(e.message); } };
+const act = fn => async () => { try { await fn(); await refresh(); } catch (e) { tell(e.message); } };
 
 function render() {
   const bad = lost ? ['This screen lost contact with the bell service. Bells may not be ringing.'] : S ? S.problems : [];
@@ -204,8 +325,8 @@ async function loadSettings() {
   draft = {...r, audio, update, log: log.rows, dirty: false}; view = 'settings'; drawSettings();
   if (S.sound_check) setTimeout(act(soundCheck));   // after the PIN dialog has closed
 }
-function leave() {
-  if (draft.dirty && !confirm('Leave without saving your changes?')) return;
+async function leave() {
+  if (draft.dirty && !await ask('Leave without saving your changes?', 'Leave')) return;
   view = 'home'; drawn = ''; draft = null; api('POST', '/api/logout').catch(() => {}).then(refresh);
 }
 function dirty() { draft.dirty = true; const b = $('save'); if (b) { b.disabled = false; b.textContent = 'Save changes'; } }
@@ -241,7 +362,7 @@ function drawUpdates() {
   if (!u || !el) return;
   const go = action => async () => {
     try { await api('POST', '/api/update', {action}); u.busy = true; u.message = 'Starting'; drawUpdates(); }
-    catch (e) { alert(e.message); }
+    catch (e) { tell(e.message); }
   };
   el.replaceChildren(h('div', {className: 'stack'}, h('h2', {}, 'Updates'), h('p', {}, 'This is version ' + u.current + '.'),
     !u.supported ? h('p', {className: 'soft'}, 'Updates are not set up on this computer.') : [
@@ -250,9 +371,9 @@ function drawUpdates() {
       u.state === 'ready' && !u.busy && u.notes && h('p', {}, u.notes),
       h('div', {className: 'row'},
         h('button', {disabled: u.busy, onclick: go('check')}, 'Check for updates'),
-        u.state === 'ready' && h('button', {className: 'primary', disabled: u.busy, onclick: () => {
-          if (draft.dirty) return alert('Save your schedule changes first.');
-          if (confirm('Install version ' + u.version + '? It waits for a gap between bells, then the screen restarts. If the new version does not work, the old one comes back by itself.')) go('install')();
+        u.state === 'ready' && h('button', {className: 'primary', disabled: u.busy, onclick: async () => {
+          if (draft.dirty) return tell('Save your schedule changes first.');
+          if (await ask('Install version ' + u.version + '? It waits for a gap between bells, then the screen restarts. If the new version does not work, the old one comes back by itself.', 'Install')) go('install')();
         }}, 'Install ' + u.version))]));
   if (u.busy) watchUpdate();
 }
@@ -268,9 +389,9 @@ function drawSettings() {
   const soundOpts = draft.sounds.map(s => [s, s]);
   const sched = ([id, t]) => h('section', {className: 'card stack'},
     h('div', {className: 'row'}, field(t, 'name', {className: 'grow', 'aria-label': 'Schedule name'}),
-      h('button', {className: 'danger', onclick: () => {
-        if (Object.values(c.week).includes(id) || c.calendar.some(e => e.day_type === id)) return alert('A weekday or calendar entry still uses this schedule.');
-        if (confirm('Delete ' + t.name + '?')) redo(() => delete c.day_types[id])();
+      h('button', {className: 'danger', onclick: async () => {
+        if (Object.values(c.week).includes(id) || c.calendar.some(e => e.day_type === id)) return tell('A weekday or calendar entry still uses this schedule.');
+        if (await ask('Delete ' + t.name + '?', 'Delete')) redo(() => delete c.day_types[id])();
       }}, 'Delete schedule')),
     t.bells.map((b, i) => h('div', {className: 'row'},
       field(b, 'time', {type: 'time', step: 1, 'aria-label': 'Bell time'}),
@@ -291,7 +412,7 @@ function drawSettings() {
     au.devices.some(d => d.id === au.device) ? [] : h('option', {value: ''}, 'Choose a sound card'),
     au.devices.map(d => h('option', {value: d.id}, d.name)));
   if (au.devices.some(d => d.id === au.device)) card.value = au.device;
-  const tryIt = fn => async () => { try { await fn(); } catch (e) { alert(e.message); } };
+  const tryIt = fn => async () => { try { await fn(); } catch (e) { tell(e.message); } };
 
   $('app').replaceChildren(h('div', {className: 'settings'},
     h('div', {className: 'bar'}, h('button', {onclick: leave}, 'Back to bells'), h('h1', {className: 'grow', style: 'font-size:1.4rem'}, 'Settings'),
@@ -316,10 +437,10 @@ function drawSettings() {
     h('section', {className: 'card stack'}, h('h2', {}, 'Sounds'),
       h('p', {className: 'soft'}, 'Test on PA plays over the whole school.'),
       draft.sounds.map(s => h('div', {className: 'row'}, h('span', {className: 'grow'}, s),
-        !onBellPC && h('button', {onclick: () => new Audio('/api/sound?name=' + encodeURIComponent(s)).play().catch(e => alert(e.message))}, 'Listen here'),
-        h('button', {onclick: () => confirm('Play ' + s + ' over the PA now?') && tryIt(() => api('POST', '/api/sound/test?name=' + encodeURIComponent(s)))()}, 'Test on PA'),
-        h('button', {onclick: () => { if (confirm('Use ' + s + ' for every bell in every schedule?')) redo(() => { types.forEach(([, t]) => t.bells.forEach(b => { b.sound = s; })); c.ring_sound = s; })(); }}, 'Use for all bells'),
-        h('button', {className: 'danger', onclick: () => confirm('Delete ' + s + '?') && tryIt(async () => { await api('DELETE', '/api/sound?name=' + encodeURIComponent(s)); await reloadSounds(); })()}, 'Delete'))),
+        !onBellPC && h('button', {onclick: () => new Audio('/api/sound?name=' + encodeURIComponent(s)).play().catch(e => tell(e.message))}, 'Listen here'),
+        h('button', {onclick: async () => await ask('Play ' + s + ' over the PA now?', 'Play') && tryIt(() => api('POST', '/api/sound/test?name=' + encodeURIComponent(s)))()}, 'Test on PA'),
+        h('button', {onclick: async () => { if (await ask('Use ' + s + ' for every bell in every schedule?', 'Use for all')) redo(() => { types.forEach(([, t]) => t.bells.forEach(b => { b.sound = s; })); c.ring_sound = s; })(); }}, 'Use for all bells'),
+        h('button', {className: 'danger', onclick: async () => await ask('Delete ' + s + '?', 'Delete') && tryIt(async () => { await api('DELETE', '/api/sound?name=' + encodeURIComponent(s)); await reloadSounds(); })()}, 'Delete'))),
       h('div', {className: 'row'}, name, file, h('button', {onclick: tryIt(async () => {
         if (!file.files[0]) throw new Error('Choose a sound file first');
         await api('POST', '/api/sound?name=' + encodeURIComponent(name.value || file.files[0].name.replace(/\.[^.]+$/, '')), file.files[0]);
@@ -330,7 +451,7 @@ function drawSettings() {
       h('label', {}, 'School name', field(c, 'school', {})),
       h('div', {className: 'row'}, p1, h('button', {onclick: tryIt(async () => {
         if (draft.dirty) throw new Error('Save your schedule changes first');
-        await api('POST', '/api/pin', {pin: p1.value}); alert('PIN changed. Sign in again to keep editing.'); leave();
+        await api('POST', '/api/pin', {pin: p1.value}); await tell('PIN changed. Sign in again to keep editing.'); leave();
       })}, 'Change PIN'))),
     h('section', {className: 'card stack', id: 'updates'}),
     h('section', {className: 'card stack'}, h('h2', {}, 'History'), h('div', {className: 'scroll'}, h('table', {},

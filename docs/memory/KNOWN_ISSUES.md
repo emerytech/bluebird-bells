@@ -18,3 +18,10 @@ cage 0.1.4 segfaults in the test VM. Debian 13 ships 0.2.0, which works.
 **KI-005 — Black screen on first install** · Impact: high · Found: 2026-12-15 · Status: fixed
 polkit was installed while D-Bus ran with old config, so the display could not claim the monitor until
 a reboot. The installer now reloads D-Bus and restarts polkit. cage also needs `xwayland` present.
+
+**KI-006 — Touch control not yet tried on a real touchscreen** · Impact: medium · Found: 2026-12-17 · Status: open
+The on-screen keyboard, pickers and gesture blocking were tested with simulated touch in a desktop browser.
+Chromium under cage on the bell PC with an actual touch monitor still needs a check.
+
+**KI-007 — Adding a sound file at the bell PC needs the browser's file window** · Impact: low · Found: 2026-12-17 · Status: open
+That window is not touch friendly and cannot see USB sticks. Bundle sounds at build time or upload from another computer.

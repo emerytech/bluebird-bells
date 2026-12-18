@@ -47,3 +47,12 @@ Tested under systemd in a Debian 13 container: by-hand 0.1.0 upgrade, offline up
 broken version rolled back, power cut mid-install recovered at boot.
 **Left off at:** ready for the Dell. The kiosk restart during an update was not part of the container test.
 **Follow-ups:** choose where online updates are hosted. KI-001.
+
+## 2026-12-17 — Touch control (0.2.1)
+**What was done:** on-screen keyboard and PIN pad, touch pickers for lists, times and dates, in-app questions
+instead of browser pop-ups, larger slider and buttons, pinch and swipe-back turned off in the kiosk.
+**Files created/modified:** bells/static/, deploy/bluebird-kiosk.service, docs.
+**Migrations added:** none.
+**Exactly-once verification:** screen only. No scheduler, claim or audio code changed.
+**Left off at:** tested with simulated touch in a desktop browser; not yet on a touchscreen (KI-006).
+**Known issues / follow-ups:** KI-006, KI-007.

@@ -3,9 +3,10 @@
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:18px/1.45 system-ui,"Noto Sans",sans-serif}
 h1,h2,h3,p{margin:0}h2{font-size:1.25rem}h3{font-size:1.05rem}
 button,input,select{font:inherit;color:inherit;border-radius:10px;border:1px solid #8c9bb0;background:#fff;padding:.55rem .85rem;min-height:46px;max-width:100%}
-button{cursor:pointer;font-weight:600}button:hover{background:var(--pale)}button:disabled{opacity:.5;cursor:default}
+button{cursor:pointer;font-weight:600}button:active{background:var(--pale);transform:scale(.97)}button:disabled{opacity:.5;cursor:default}
+@media(hover:hover){button:hover{background:var(--pale)}.primary:hover{background:#0f4494}}
 :focus-visible{outline:3px solid var(--blue);outline-offset:2px}
-.primary{background:var(--blue);border-color:var(--blue);color:#fff}.primary:hover{background:#0f4494}
+.primary{background:var(--blue);border-color:var(--blue);color:#fff}.primary:active{background:#0f4494}
 .danger{color:var(--red);border-color:var(--red)}
 .soft{color:var(--soft)}
 #alerts>div{background:var(--red);color:#fff;padding:.8rem 1.5rem;font-weight:600}
@@ -43,4 +44,28 @@ table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.5rem;bo
 @media(max-width:850px){.home{grid-template-columns:1fr}.actions button{min-height:76px;font-size:1.05rem}}
 @media(min-width:851px){body:has(.home){height:100vh}}
 @media(min-width:1600px) and (min-height:900px){html,body{font-size:21px}.clock{font-size:min(7rem,7.4vw)}.next strong{font-size:2.6rem}.actions button{min-height:150px;font-size:1.5rem}.bells li{font-size:1.25rem;grid-template-columns:8rem 1fr auto}}
-input[type=range]{width:100%;padding:0}
+input[type=range]{width:100%;padding:0;border:0;background:transparent;appearance:none;-webkit-appearance:none;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:12px;border-radius:6px;background:#c3cedd}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:38px;height:38px;margin-top:-13px;border-radius:50%;background:var(--blue);border:3px solid #fff;box-shadow:0 1px 4px #14233a66}
+input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:#c3cedd}
+input[type=range]::-moz-range-thumb{width:32px;height:32px;border-radius:50%;background:var(--blue);border:3px solid #fff}
+/* touch */
+html{touch-action:manipulation;overscroll-behavior:none;-webkit-tap-highlight-color:transparent}
+body{user-select:none;-webkit-user-select:none}input{user-select:text;-webkit-user-select:text}
+button,input,select{min-height:48px}select{cursor:pointer}
+.volume button{min-height:56px}
+#sheet{width:min(560px,94vw);max-height:92vh}#sheet h2{font-size:1.15rem;font-weight:600;overflow-wrap:anywhere}
+.options{display:flex;flex-direction:column;gap:.5rem;max-height:56vh;overflow:auto;overscroll-behavior:contain;padding:2px}
+.options button{min-height:56px;text-align:left}
+.wheels{display:flex;justify-content:center;gap:.75rem}
+.wheels>div{display:flex;flex-direction:column;align-items:center;gap:.4rem}
+.wheels button{width:72px;min-height:60px;font-size:1.2rem}.wheels strong{font-size:1.8rem;font-variant-numeric:tabular-nums;min-width:72px;text-align:center}
+.wheels .soft{font-size:.85rem;min-height:1.2em}
+#kb{position:fixed;left:0;right:0;bottom:0;z-index:5;background:#d9e0ea;padding:.5rem;display:flex;flex-direction:column;gap:.4rem;box-shadow:0 -4px 20px #14233a44}
+#kb[hidden]{display:none}
+#kb>div{display:flex;justify-content:center;gap:.4rem}
+#kb button{flex:1 1 0;max-width:96px;min-width:0;min-height:58px;padding:0;font-size:1.3rem;font-weight:500;border-color:#aab5c5}
+#kb .wide{flex:1.6 1 0;max-width:150px;font-size:1.05rem}#kb .space{flex:5 1 0;max-width:520px}#kb .done{background:var(--blue);border-color:var(--blue);color:#fff}#kb .on{background:var(--ink);color:#fff}
+#kb.num button{max-width:150px;min-height:64px;font-size:1.6rem}
+body.kbopen dialog{margin-top:.75rem;max-height:calc(100vh - var(--kb,300px) - 1.5rem);overflow:auto}
+body.kbopen .settings{padding-bottom:calc(var(--kb,300px) + 2rem)}

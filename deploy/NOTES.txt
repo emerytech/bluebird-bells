@@ -1,1 +1,1 @@
-Adds the sound check, volume on the main screen, and updates from Settings.
+Full touch control: on-screen keyboard and PIN pad, large pickers for times, dates and lists, bigger buttons.

@@ -4,6 +4,7 @@
 - **v0.1 core**: scheduler, audio, front-office screen, settings, installer.
 - **USB installer** for a blank Intel PC.
 - **Sound check, main-screen volume, bundled school sounds.**
+- **Touch control**: on-screen keyboard, PIN pad, time, date and list pickers (KI-006 for the hardware check).
 - **Updater in Settings**: signed files from USB, or online once hosting is chosen, with automatic rollback.
 
 ## 🔨 In Progress
