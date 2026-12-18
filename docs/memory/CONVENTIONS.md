@@ -6,3 +6,5 @@
 - Frontend text goes through `h()` as text nodes. Never use `innerHTML`.
 - Every screen must work with a finger alone. No `alert()` or `confirm()`: use `tell()` and `ask()`. New text
   fields get the on-screen keyboard by default; controls are at least 48 px tall.
+
+- **Templates** live in `bells/templates.py` as plain data. Ids are prefixed per school (`nen-`). They only ever change the Settings draft.

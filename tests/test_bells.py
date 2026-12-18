@@ -197,6 +197,23 @@ class ScheduleTests(unittest.TestCase):
             validate(None, SOUNDS)
 
 
+class TemplateTests(unittest.TestCase):
+    def test_templates_are_valid_and_complete(self):
+        from bells.templates import TEMPLATES
+        for t in TEMPLATES:
+            used = {b["sound"] for d in t["day_types"].values() for b in d["bells"]}
+            cfg = dict(default_config(), day_types=t["day_types"], week=t["week"])
+            cfg = validate(cfg, SOUNDS + sorted(used))
+            self.assertEqual(set(t["week"]), set(DAYS))
+        nen = TEMPLATES[0]["day_types"]
+        self.assertEqual([len(nen[k]["bells"]) for k in ("nen-normal", "nen-career", "nen-holidays", "nen-dismissal")],
+                         [21, 30, 22, 1])
+        monday = resolve(cfg, None, date(2026, 12, 21))
+        self.assertEqual((monday["name"], monday["bells"][0]["time"], monday["bells"][-1]["time"]),
+                         ("Normal Day Bells", "07:50:00", "15:06:00"))
+        self.assertEqual(resolve(cfg, None, date(2026, 12, 19))["bells"], [])
+
+
 class AudioTests(unittest.TestCase):
     def test_generate_upload_and_play(self):
         with tempfile.TemporaryDirectory() as d:

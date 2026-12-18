@@ -377,6 +377,25 @@ function drawUpdates() {
         }}, 'Install ' + u.version))]));
   if (u.busy) watchUpdate();
 }
+// Templates only change the draft; nothing rings until Save.
+async function addTemplate(redo) {
+  const c = draft.config;
+  const t = await sheet('Add schedules from a template', done => h('div', {className: 'options'}, draft.templates.map(t =>
+    h('button', {type: 'button', onclick: () => done(t)}, t.name))), [['Cancel', null]]);
+  if (!t) return;
+  const missing = new Set(), fresh = Object.entries(t.day_types).filter(([id]) => !c.day_types[id]);
+  if (!fresh.length) return tell('These schedules are already here.');
+  const week = await sheet('Also use this template for the normal week? Days that already have a schedule will change.', null, [['No, just add them', false], ['Yes, set the week', true, 'primary']]);
+  redo(() => {
+    for (const [id, d] of fresh) c.day_types[id] = {name: d.name, bells: d.bells.map(b => {
+      if (!draft.sounds.includes(b.sound)) missing.add(b.sound);
+      return {...b, sound: draft.sounds.includes(b.sound) ? b.sound : c.ring_sound};
+    })};
+    if (week) Object.assign(c.week, t.week);
+  })();
+  tell('Added ' + fresh.length + ' schedules. Check them, then press Save changes.' +
+    (missing.size ? ' This PC does not have the sound ' + [...missing].join(', ') + ', so those bells use ' + c.ring_sound + '.' : ''));
+}
 function drawSettings() {
   const c = draft.config, types = Object.entries(c.day_types);
   const redo = fn => () => { fn(); draft.dirty = true; const y = scrollY; drawSettings(); scrollTo(0, y); };
@@ -421,7 +440,8 @@ function drawSettings() {
     h('section', {className: 'card stack'}, h('h2', {}, 'Normal week'),
       h('div', {className: 'week'}, Object.entries(DAYS).map(([d, n]) => h('label', {}, n, select(c.week, d, typeOpts))))),
     h('h2', {}, 'Schedules'), types.map(sched),
-    h('div', {}, h('button', {onclick: redo(() => { c.day_types['s' + Date.now().toString(36)] = {name: 'New schedule', bells: []}; })}, 'Add schedule')),
+    h('div', {className: 'row'}, h('button', {onclick: redo(() => { c.day_types['s' + Date.now().toString(36)] = {name: 'New schedule', bells: []}; })}, 'Add schedule'),
+      draft.templates.length ? h('button', {onclick: () => addTemplate(redo)}, 'Add from a template') : []),
     h('section', {className: 'card stack'}, h('h2', {}, 'Holidays and special days'),
       h('p', {className: 'soft'}, 'These replace the normal week on the dates you choose.'),
       c.calendar.map((e, i) => h('div', {className: 'row'},

@@ -56,3 +56,15 @@ instead of browser pop-ups, larger slider and buttons, pinch and swipe-back turn
 **Exactly-once verification:** screen only. No scheduler, claim or audio code changed.
 **Left off at:** tested with simulated touch in a desktop browser; not yet on a touchscreen (KI-006).
 **Known issues / follow-ups:** KI-006, KI-007.
+
+## 2026-12-18 — Schedule templates (0.2.2)
+**What was done:** Settings > "Add from a template" adds ready-made schedules to the draft and can set the normal
+week. First template: Northeast Nodaway R-V, four day schedules read from its Bell Commander web page
+(Normal Day Bells Mon to Fri, Career Day, Holidays, Dismissal bells only).
+**Files created/modified:** bells/templates.py (new), web.py (config answer lists templates), app.js, tests.
+**Migrations added:** none.
+**Exactly-once verification:** a template only changes the draft; it goes through the same validate and save as
+hand edits, and nothing rings until Save. No scheduler, claim or audio code changed.
+**Left off at:** 33 tests pass; checked in a desktop browser. Not yet on the Dell.
+**Known issues / follow-ups:** bells are all labelled "Bell" (Bell Commander has no labels). Calendar exceptions
+were not copied. A sound the PC lacks falls back to the Ring now sound, with a message.

@@ -20,6 +20,7 @@ from .audio import devices
 from .engine import Busy
 from .schedule import Invalid, validate
 from .store import Conflict
+from .templates import TEMPLATES
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 FILES = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -338,7 +339,7 @@ def make_server(host, port, store, sounds, engine):
         def get_config(self):
             self.need_pin()
             data, version = store.config()
-            self.send(200, {"config": data, "version": version, "sounds": sounds.names()})
+            self.send(200, {"config": data, "version": version, "sounds": sounds.names(), "templates": TEMPLATES})
 
         def put_config(self):
             self.need_pin()
